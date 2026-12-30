@@ -1,0 +1,4 @@
+configuration:
+  device:
+    name: Serial port
+    description: The serial port that the SHX controller is connected to.

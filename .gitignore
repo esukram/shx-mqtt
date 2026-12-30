@@ -1,0 +1,4 @@
+# Go build output
+/shx-mqtt/shx-mqtt
+*.test
+*.out

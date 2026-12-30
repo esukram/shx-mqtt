@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shx-mqtt
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: shx-mqtt/go.mod
+          cache: false # no dependencies (go.sum) yet
+      - run: go test -race ./...
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.16.0
+          working-directory: shx-mqtt
+
+  app:
+    name: App
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint Dockerfile
+        uses: hadolint/hadolint-action@v3.5.0
+        with:
+          dockerfile: shx-mqtt/Dockerfile
+      - name: Lint app configuration
+        uses: frenck/action-addon-linter@v2.21
+        with:
+          path: ./shx-mqtt
+      - name: Build image
+        run: docker build ./shx-mqtt
