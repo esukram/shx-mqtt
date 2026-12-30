@@ -18,12 +18,14 @@ Then install **SHX MQTT** from the app store. See the
 The app, including its Go module, lives in [`shx-mqtt/`](shx-mqtt), because
 Home Assistant uses that folder as the container build context.
 
+The scripts need only [Podman](https://podman.io). They run the tools in
+containers with fixed versions, and CI runs the same scripts.
+
 ```sh
-cd shx-mqtt
-go run ./cmd/shx-mqtt
-go test ./...
-golangci-lint run
-podman build -t shx-mqtt .
+scripts/format.sh  # format the Go code
+scripts/lint.sh    # check the Go code, the Dockerfile and the app configuration
+scripts/test.sh    # run the Go tests
+podman build -t shx-mqtt shx-mqtt
 ```
 
 ## License
