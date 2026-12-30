@@ -8,37 +8,25 @@ on:
 permissions:
   contents: read
 
+# The scripts define the tool versions, so that CI and local runs are the same.
 jobs:
-  go:
-    name: Go
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: shx-mqtt
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: shx-mqtt/go.mod
-          cache: false # no dependencies (go.sum) yet
-      - run: go test -race ./...
-      - uses: golangci/golangci-lint-action@v10
-        with:
-          version: v2.16.0
-          working-directory: shx-mqtt
+      - run: scripts/lint.sh
 
-  app:
-    name: App
+  test:
+    name: Test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Lint Dockerfile
-        uses: hadolint/hadolint-action@v3.5.0
-        with:
-          dockerfile: shx-mqtt/Dockerfile
-      - name: Lint app configuration
-        uses: frenck/action-addon-linter@v2.21
-        with:
-          path: ./shx-mqtt
-      - name: Build image
-        run: docker build ./shx-mqtt
+      - run: scripts/test.sh
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build ./shx-mqtt
