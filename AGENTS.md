@@ -12,13 +12,21 @@ The scripts require only Podman. They run all tools in containers using pinned v
 
 ```sh
 scripts/format.sh             # format Go code in place (gofmt + goimports via golangci-lint fmt)
-scripts/lint.sh               # run golangci-lint (incl. format check), hadolint, and HA app linter
+scripts/lint.sh               # check version/changelog, run golangci-lint (incl. format check), hadolint, and HA app linter
 scripts/test.sh               # run `go test -race ./...`
 scripts/test.sh -run Foo ./...  # pass custom arguments to `go test -race`
+scripts/release-notes.sh      # print the changelog section of the version in config.yaml
 podman build -t shx-mqtt shx-mqtt  # build the app image
 ```
 
 Run `scripts/lint.sh` and `scripts/test.sh` before committing or opening a PR.
+
+## Versioning and changelog
+
+- The app follows Semantic Versioning. `version` in `shx-mqtt/config.yaml` is the single source of truth. Change it only in a release PR (`chore(release): <version>`), because Home Assistant offers the update as soon as the change is on `main`. The steps are in `README.md`, section "Release".
+- The public interface is what users depend on: the app options, the MQTT topics and the Home Assistant entities. Breaking changes to it need a new major version, or a new minor version before 1.0.0.
+- Every PR with a notable change adds an entry to `## Unreleased` in `shx-mqtt/CHANGELOG.md`, below a Keep a Changelog heading (`### Added`, `### Changed`, `### Fixed`, ...). Write it for users of the app. Mark breaking changes with "(breaking)".
+- Version headings must be exactly `## <version>`, without brackets or a date. Home Assistant does not find the notes of an update otherwise. The release date goes in the first line below the heading.
 
 ## Tool versions
 
