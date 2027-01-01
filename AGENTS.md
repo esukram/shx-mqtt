@@ -5,6 +5,7 @@
 - `shx-mqtt/` — Home Assistant app folder and container build context, including the Go module (`go.mod`, `cmd/shx-mqtt/`, `Dockerfile`, `config.yaml`, `translations/`, `.golangci.yaml`).
 - `docs/` — developer documentation, starting at `docs/index.md`.
 - `scripts/` — lint, format, and test scripts shared between local development and CI (`.github/workflows/ci.yaml`).
+- `DEVELOPMENT.md` — contributor guide covering setup, tests, and the release process.
 - `repository.yaml` — Home Assistant app repository metadata.
 
 ## Scripts
@@ -24,7 +25,7 @@ Run `scripts/lint.sh` and `scripts/test.sh` before committing or opening a PR.
 
 ## Versioning and changelog
 
-- The app follows Semantic Versioning. `version` in `shx-mqtt/config.yaml` is the single source of truth. Change it only in a release PR (`chore(release): <version>`), because Home Assistant offers the update as soon as the change is on `main`. The steps are in `README.md`, section "Release".
+- The app follows Semantic Versioning. `version` in `shx-mqtt/config.yaml` is the single source of truth. Change it only in a release PR (`chore(release): <version>`), because Home Assistant offers the update as soon as the change is on `main`. The steps are in `DEVELOPMENT.md`, section "Release".
 - The public interface is what users depend on: the app options, the MQTT topics and the Home Assistant entities. Breaking changes to it need a new major version, or a new minor version before 1.0.0.
 - Every PR with a notable change adds an entry to `## Unreleased` in `shx-mqtt/CHANGELOG.md`, below a Keep a Changelog heading (`### Added`, `### Changed`, `### Fixed`, ...). Write it for users of the app. Mark breaking changes with "(breaking)".
 - Version headings must be exactly `## <version>`, without brackets or a date. Home Assistant does not find the notes of an update otherwise. The release date goes in the first line below the heading.

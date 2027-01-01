@@ -15,4 +15,4 @@ controller.
 | [records.md](records.md) | Records read by the app, offsets, text encoding, and sensitive fields. | Decoding controller data or adding record fields. |
 
 For how the test suite is organized and run, see
-[Tests in the root README](../README.md#tests).
+[Tests in DEVELOPMENT.md](../DEVELOPMENT.md#tests).
