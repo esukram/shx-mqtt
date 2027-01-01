@@ -194,14 +194,36 @@ type reply struct {
 	body   string
 }
 
-// startSupervisor simulates the Supervisor API. Each request gets the next
-// reply, and then always the last one. It returns its URL.
+// startSupervisor simulates the Supervisor API over TCP. Each request gets the
+// next reply, and then always the last one. It returns its URL.
 func startSupervisor(t *testing.T, replies ...reply) (url string) {
 	t.Helper()
 	t.Setenv("SUPERVISOR_TOKEN", "token")
+	t.Setenv("SUPERVISOR_SOCKET", filepath.Join(t.TempDir(), "missing.sock"))
+	server := httptest.NewServer(supervisor(t, "Bearer token", replies...))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// startSupervisorSocket simulates the Supervisor API on a Unix socket. It fails
+// the test if the app sends a token.
+func startSupervisorSocket(t *testing.T, replies ...reply) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "supervisor.sock")
+	t.Setenv("SUPERVISOR_SOCKET", path)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: supervisor(t, "", replies...)}}
+	server.Start()
+	t.Cleanup(server.Close)
+}
+
+func supervisor(t *testing.T, authorization string, replies ...reply) http.HandlerFunc {
 	var mutex sync.Mutex
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/services/mqtt" || r.Header.Get("Authorization") != "Bearer token" {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/services/mqtt" || r.Header.Get("Authorization") != authorization {
 			t.Errorf("unexpected request: %s %v", r.URL, r.Header)
 		}
 		mutex.Lock()
@@ -211,9 +233,7 @@ func startSupervisor(t *testing.T, replies ...reply) (url string) {
 		if len(replies) > 1 {
 			replies = replies[1:]
 		}
-	}))
-	t.Cleanup(server.Close)
-	return server.URL
+	}
 }
 
 // brokerReply is the reply of the Supervisor for a broker at address.
@@ -531,6 +551,23 @@ func TestAppFailsWhenFirmwareChanges(t *testing.T) {
 	app.poll <- time.Time{}
 	expectOtherFirmware(t, app)
 	broker.expect(t, offlineMessage)
+}
+
+// The Supervisor gives no token to an app with "supervisor_api_tcp: false", and
+// otherwise both a token and a socket.
+func TestAppFindsBrokerOverSocket(t *testing.T) {
+	for name, token := range map[string]string{"without token": "", "with token": "token"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SUPERVISOR_TOKEN", token)
+			broker := startBroker(t)
+			startSupervisorSocket(t, brokerReply(broker.address, "secret"))
+			app := startApp(t, oneOutput(47, []int16{0}), supervisorURL, `[]`)
+			broker.expect(t, outputMessages...)
+			if err := app.stop(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 }
 
 func TestAppFailsWhenControllerReturnsWithOtherFirmware(t *testing.T) {

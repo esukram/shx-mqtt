@@ -117,7 +117,7 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	for _, p := range ports {
 		system.Entities = append(system.Entities, p.Entity)
 	}
-	broker, err := homeassistant.FindBroker(ctx, supervisorURL, os.Getenv("SUPERVISOR_TOKEN"))
+	broker, err := homeassistant.FindBroker(ctx, supervisorURL, os.Getenv("SUPERVISOR_TOKEN"), os.Getenv("SUPERVISOR_SOCKET"))
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- Looks up the MQTT broker from the Home Assistant Supervisor over its Unix socket when available, and still uses TCP on older Supervisor versions; the Supervisor has announced that TCP access will be removed. You do not need to change anything, and the options, MQTT topics, and entities stay the same.
+
 ## 0.4.0
 
 Released on 2027-01-01. The app now recovers by itself when your SOLARier SHX heating controller, the serial port or the MQTT broker was not available, for example after a power cut.
