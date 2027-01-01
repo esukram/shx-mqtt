@@ -11,12 +11,22 @@
 ## Behavior
 
 - The app only reads from the controller and never changes any settings.
-- On startup, it opens the serial port, logs the device and serial settings,
-  verifies that the firmware is 1.30, and writes the firmware version and the
-  two lines of the main screen to its log.
-- If the controller does not answer (or runs another firmware version), the app
-  stops with an error. Make sure the controller is switched on before starting
-  the app.
+- On startup, it opens the serial port, checks that the firmware is 1.30, reads
+  and logs the main screen once, connects to the MQTT broker, and stays
+  connected until it is stopped.
+- The device **SHX** (model = main screen line 1, plus the firmware version)
+  and its diagnostic sensor **System name** (main screen line 2, exactly as on
+  the screen) appear by themselves in Home Assistant through MQTT discovery.
+- Values are read only when the app starts. Restart the app to refresh them.
+- The sensor becomes **unavailable** when the app stops or loses the broker.
+  Being available only means the app is connected to the broker, not that the
+  SHX is reachable.
+- If the controller does not answer, runs another firmware version, or no MQTT
+  broker is available at startup, the app stops with an error. Make sure the
+  controller is switched on before starting the app.
+- If the broker connection is lost later, the app reconnects by itself.
+- Because the MQTT messages are retained, the **SHX** device stays in Home
+  Assistant after you uninstall the app until you delete it there.
 
 ## Options
 

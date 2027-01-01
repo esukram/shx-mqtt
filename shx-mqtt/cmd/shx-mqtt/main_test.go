@@ -1,18 +1,26 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	mqtt "github.com/mochi-mqtt/server/v2"
+	"github.com/mochi-mqtt/server/v2/hooks/auth"
+	"github.com/mochi-mqtt/server/v2/listeners"
+	"github.com/mochi-mqtt/server/v2/packets"
 
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/serial"
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/serial/serialtest"
@@ -33,57 +41,232 @@ func serialOptions(t *testing.T, device string) (path string) {
 	return writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1"}`, device))
 }
 
-// logBuffer calls stop when the app has logged the main screen, its last value.
+const firmware120 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x14\x78"
+
+// system is what a controller with the supported firmware replies.
+func system() shxtest.Replies {
+	return shxtest.Replies{
+		Firmware:   []string{shxtest.Firmware130},
+		Parameters: []string{shxtest.Parameters("SOLARier VULCANO SHX", "< System  Example  >")},
+	}
+}
+
+// broker is an MQTT broker that accepts only the user "app" with the password "secret".
+// It runs until the tests end: the app stays connected, and closing the broker
+// would wait for it.
+type broker struct {
+	*mqtt.Server
+	address  string
+	messages chan string // "<topic> <payload>", in the order of arrival
+}
+
+func startBroker(t *testing.T) broker {
+	t.Helper()
+	b := broker{
+		// Its own $SYS messages would mix with those of the app.
+		Server: mqtt.New(&mqtt.Options{
+			InlineClient: true, SysTopicResendInterval: 3600, Logger: slog.New(slog.DiscardHandler),
+		}),
+		messages: make(chan string, 100),
+	}
+	listener := listeners.NewTCP(listeners.Config{ID: "tcp", Address: "127.0.0.1:0"})
+	rules := &auth.Options{Ledger: &auth.Ledger{Auth: auth.AuthRules{{Username: "app", Password: "secret", Allow: true}}}}
+	for _, err := range []error{
+		b.AddHook(new(auth.Hook), rules),
+		b.AddListener(listener),
+		b.Serve(),
+		b.Subscribe("#", 1, func(_ *mqtt.Client, _ packets.Subscription, p packets.Packet) {
+			b.messages <- p.TopicName + " " + string(p.Payload)
+		}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.address = listener.Address()
+	return b
+}
+
+// expect waits for the next messages and compares them with want. After a
+// reconnection, a message can arrive twice, and the will at any time.
+func (b broker) expect(t *testing.T, want ...string) {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for i := 0; i < len(want); {
+		select {
+		case got := <-b.messages:
+			if got == want[i] {
+				i++
+			} else if got != offlineMessage && !slices.Contains(want[:i], got) {
+				t.Fatalf("got message:\n%s\nwant:\n%s", got, want[i])
+			}
+		case <-timeout:
+			t.Fatalf("missing message: %s", want[i])
+		}
+	}
+}
+
+// drop closes the connection of the app without a message, as when the app exits.
+func (b broker) drop(t *testing.T) {
+	t.Helper()
+	client, ok := b.Clients.Get("shx-mqtt")
+	if !ok || client.Closed() {
+		t.Fatal("the app is not connected as shx-mqtt")
+	}
+	_ = client.Net.Conn.Close()
+}
+
+// startSupervisor simulates the Supervisor API. It returns its URL.
+func startSupervisor(t *testing.T, status int, reply string) (url string) {
+	t.Helper()
+	t.Setenv("SUPERVISOR_TOKEN", "token")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/services/mqtt" || r.Header.Get("Authorization") != "Bearer token" {
+			t.Errorf("unexpected request: %s %v", r.URL, r.Header)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// brokerReply is the reply of the Supervisor for a broker at address.
+func brokerReply(address, password string) string {
+	host, port, _ := strings.Cut(address, ":")
+	return fmt.Sprintf(`{"result": "ok", "data": {"host": %q, "port": %s, "ssl": false, "username": "app", "password": %q, "protocol": "3.1.1", "addon": "core_mosquitto"}}`,
+		host, port, password)
+}
+
+// logBuffer can be read while the app writes to it.
 type logBuffer struct {
-	bytes.Buffer
-	stop func()
+	mutex sync.Mutex
+	text  strings.Builder
 }
 
 func (b *logBuffer) Write(line []byte) (int, error) {
-	if bytes.Contains(line, []byte("main screen")) {
-		b.stop()
-	}
-	return b.Buffer.Write(line)
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.text.Write(line)
 }
 
-// runApp runs the app on a simulated serial port with a simulated controller
-// until it has read everything. It returns the log without the times and with
+func (b *logBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.text.String()
+}
+
+func (b *logBuffer) waitFor(t *testing.T, text string) {
+	t.Helper()
+	for start := time.Now(); !strings.Contains(b.String(), text); time.Sleep(time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatalf("%q is not in the log:\n%s", text, b)
+		}
+	}
+}
+
+// app is a running app with a simulated controller. Its log has no times, and
 // PORT as the device.
-func runApp(t *testing.T, replies shxtest.Replies) (log string, err error) {
+type app struct {
+	log  *logBuffer
+	stop func() error
+	done <-chan error
+}
+
+// startApp starts the app on a simulated serial port.
+func startApp(t *testing.T, replies shxtest.Replies, supervisorURL string) app {
 	t.Helper()
 	path, device := serialtest.NewPort(t)
 	shxtest.Start(t, device, replies)
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	buffer := logBuffer{stop: cancel}
-	handler := slog.NewTextHandler(&buffer, &slog.HandlerOptions{
+	t.Cleanup(cancel)
+	log := new(logBuffer)
+	handler := slog.NewTextHandler(log, &slog.HandlerOptions{
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-			if a.Key == slog.TimeKey {
+			switch a.Key {
+			case slog.TimeKey:
 				return slog.Attr{}
+			case "device":
+				return slog.String("device", "PORT")
 			}
 			return a
 		},
 	})
-	err = run(ctx, slog.New(handler), serialOptions(t, path))
-	return strings.ReplaceAll(buffer.String(), path, "PORT"), err
+	done := make(chan error, 1)
+	options := serialOptions(t, path)
+	go func() { done <- run(ctx, slog.New(handler), options, supervisorURL) }()
+	return app{log: log, done: done, stop: func() error {
+		cancel()
+		return <-done
+	}}
 }
 
-// The whole log is compared, because it must not contain other received data,
-// such as the session code.
-func TestAppLogsSystem(t *testing.T) {
-	log, err := runApp(t, shxtest.Replies{
-		Firmware:   []string{shxtest.Firmware130},
-		Parameters: []string{shxtest.Parameters("SOLARier VULCANO SHX", "< System  Example  >")},
-	})
-	if err != nil {
-		t.Fatal(err)
+const (
+	discoveryMessage = `homeassistant/device/shx-mqtt/config {"availability_topic":"shx-mqtt/status",` +
+		`"components":{"system_name":{"entity_category":"diagnostic","name":"System name","platform":"sensor",` +
+		`"unique_id":"shx-mqtt_system_name","value_template":"{{ value_json.system_name }}"}},` +
+		`"device":{"identifiers":["shx-mqtt"],"manufacturer":"SOLARier","model":"SOLARier VULCANO SHX","name":"SHX","sw_version":"1.30"},` +
+		`"origin":{"name":"SHX MQTT"},"state_topic":"shx-mqtt/state"}`
+	stateMessage   = `shx-mqtt/state {"system_name":"\u003c System  Example  \u003e"}`
+	onlineMessage  = "shx-mqtt/status online"
+	offlineMessage = "shx-mqtt/status offline"
+)
+
+// The whole log and all messages are compared, because they must not contain
+// other received data, such as the session code, or the password of the broker.
+func TestAppPublishesSystem(t *testing.T) {
+	broker := startBroker(t)
+	app := startApp(t, system(), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")))
+	broker.expect(t, discoveryMessage, stateMessage, onlineMessage)
+	app.log.waitFor(t, "published")
+	if err := app.stop(); err != nil {
+		t.Error(err)
 	}
 	want := `level=INFO msg="opening the serial port" device=PORT baud_rate=57600 parity=none stop_bits=1
 level=INFO msg="connected to the SHX" firmware=1.30
 level=INFO msg="main screen" line1="SOLARier VULCANO SHX" line2="< System  Example  >"
+level=INFO msg="published to Home Assistant"
 `
-	if log != want {
+	if log := app.log.String(); log != want {
 		t.Errorf("got log:\n%s\nwant:\n%s", log, want)
+	}
+	broker.drop(t)
+	broker.expect(t, offlineMessage)
+	// Home Assistant gets the retained messages when it starts later.
+	if n := len(broker.Topics.Messages("homeassistant/#")) + len(broker.Topics.Messages("shx-mqtt/#")); n != 3 {
+		t.Errorf("got %d retained messages, want 3", n)
+	}
+}
+
+func TestAppPublishesAgainAfterReconnect(t *testing.T) {
+	broker := startBroker(t)
+	app := startApp(t, system(), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")))
+	broker.expect(t, discoveryMessage, stateMessage, onlineMessage)
+	app.log.waitFor(t, "published")
+	broker.drop(t)
+	broker.expect(t, discoveryMessage, stateMessage, onlineMessage)
+	if err := app.stop(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAppFailsWithoutBroker(t *testing.T) {
+	broker := startBroker(t)
+	for name, test := range map[string]struct {
+		status      int
+		reply, want string
+	}{
+		"no broker app":  {http.StatusBadRequest, `{"result": "error", "message": "Service not enabled"}`, "Service not enabled"},
+		"not JSON":       {http.StatusBadGateway, "x", "502 Bad Gateway"},
+		"wrong password": {http.StatusOK, brokerReply(broker.address, "WRONG"), "connect to the MQTT broker"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := startApp(t, system(), startSupervisor(t, test.status, test.reply))
+			err := <-app.done
+			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "WRONG") {
+				t.Errorf("got %v, want %s", err, test.want)
+			}
+		})
 	}
 }
 
@@ -102,7 +285,7 @@ func TestAppStopsDuringRead(t *testing.T) {
 		n, _ := io.ReadFull(device, request) // ends when the app closes the port
 		more <- n
 	}()
-	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path)); err != nil {
+	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused"); err != nil {
 		t.Errorf("got %v, want no error", err)
 	}
 	if n := <-more; n > 0 {
@@ -115,7 +298,7 @@ func TestAppStopsDuringRead(t *testing.T) {
 
 // The simulator fails the test if the app sends a second request.
 func TestAppStopsOnOtherFirmware(t *testing.T) {
-	_, err := runApp(t, shxtest.Replies{Firmware: []string{"\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x14\x78"}})
+	err := <-startApp(t, shxtest.Replies{Firmware: []string{firmware120}}, "unused").done
 	if err == nil || !strings.Contains(err.Error(), "1.20 is not supported") {
 		t.Errorf("got %v, want unsupported firmware", err)
 	}
@@ -140,7 +323,7 @@ func TestAppUsesSerialOptions(t *testing.T) {
 		`parity "x"`:    {"/missing", "57600", "x", "1"},
 		`"x" stop bits`: {"/missing", "57600", "none", "x"},
 	} {
-		if err := logSystem(t.Context(), slog.New(slog.DiscardHandler), opts); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := readSystem(t.Context(), slog.New(slog.DiscardHandler), opts); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want error with %s", err, want)
 		}
 	}
