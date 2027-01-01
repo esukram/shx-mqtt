@@ -13,4 +13,14 @@ configuration:
     description: Number of serial stop bits. Leave at 1 unless the controller is configured differently.
   labels:
     name: Labels
-    description: Custom names for inputs and outputs (port and name). Also adds ports that have no name in the SHX.
+    description: Custom names for inputs and outputs. After connecting, the app adds every supported port that has a name in the SHX. You can also add a port that has no name in the SHX.
+    fields:
+      port:
+        name: Port
+        description: X is an input, Y is an output. The first digit is the board (0 = base board, 1 = second board).
+      shx_name:
+        name: Name in the SHX
+        description: The app fills this from the SHX (built-in names stay empty) and overwrites changes here.
+      name:
+        name: Your name
+        description: Replaces the name from the SHX in Home Assistant. Leave empty to keep the SHX name.

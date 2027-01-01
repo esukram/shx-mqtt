@@ -14,11 +14,13 @@
   Nothing can be switched from Home Assistant.
 - On startup, it opens the serial port, checks that the firmware is 1.30, reads
   the main screen and the inputs and outputs of the base board (and of the
-  second board if there is one), and connects to the MQTT broker. Then, every 30
-  seconds, it checks the firmware version again and reads the port values.
+  second board if there is one), updates `labels` with the ports that have a
+  name in the SHX, and connects to the MQTT broker. Then, every 30 seconds, it
+  checks the firmware version again and reads the port values.
 - Names, and the port list and types are only read on startup and after an
-  outage of the SHX; restart the app for changes to take effect at once. Changed
-  options, such as labels, always need a restart.
+  outage of the SHX; that is also when the app updates `labels`. Restart the
+  app for changes on the SHX to take effect at once. Changed options, such as
+  `labels`, always need a restart.
 - If the SHX does not answer 3 attempts of a read, the serial port is missing or
   fails, or no MQTT broker is available at startup, all entities become
   **unavailable** and the app tries again by itself until it works. It waits 1
@@ -51,7 +53,7 @@ appears by itself in Home Assistant through MQTT discovery with:
 - Diagnostic sensor **System name** (main screen line 2, exactly as on the
   screen).
 - One entity for every input (`X`) and output (`Y`) of the existing boards that
-  has a name in the SHX or a label in the options (two for a room dial):
+  has a name in the SHX or a `name` in `labels` (two for a room dial):
   - **Temperature input:** sensor in °C; shows **unknown** if no sensor is
     connected.
   - **Switch or contact input:** binary sensor (on/off).
@@ -66,12 +68,14 @@ appears by itself in Home Assistant through MQTT discovery with:
 
 ### Names
 
-- If a port has a `labels` entry, that label is used.
+- You can also rename a port that is already in Home Assistant in its entity
+  settings there, without a restart. That name has priority over `labels`.
+- Otherwise, if a port has a `labels` entry with `name` set, that name is used.
 - Otherwise, if the SHX stores a custom name for the port, the entity name is
   the name plus the port, for example `Example (X0.7)`.
 - Otherwise, the entity name is the port alone, for example `X0.1`. The SHX
   does not send its built-in names, so these ports show only the port until you
-  set a label.
+  set `name` in `labels` or rename the entity in Home Assistant.
 - Each port's unique ID (such as `shx-mqtt_x0_1` for `X0.1`) does not depend on
   its label, so changing a label keeps the same entity in Home Assistant.
 
@@ -104,21 +108,50 @@ defaults.
 
 ### `labels`
 
-Optional list of custom names for ports (default: empty). Existing
-installations need no change. Each entry has:
+Optional list of ports and custom names (default: empty). Existing
+installations need no change, and entity names, unique IDs, and MQTT topics
+stay the same. Each entry has:
 
-- `port`: `X0.1` to `X0.16`, `X1.1` to `X1.16`, `Y0.1` to `Y0.8`, or `Y1.1` to
-  `Y1.8`.
-- `name`: non-empty name to show in Home Assistant.
+- `port`: dropdown with all port IDs (`X0.1` to `X0.16`, `X1.1` to `X1.16`,
+  `Y0.1` to `Y0.8`, or `Y1.1` to `Y1.8`; searchable from Home Assistant
+  2027.1). `X` is an input, `Y` is an output, and the first digit is the board
+  (`0` = base board, `1` = second board).
+- `shx_name`: name in the SHX, written by the app. The field looks editable,
+  but the app overwrites it at startup and when it reconnects to the SHX after
+  an outage.
+- `name`: your own name to show in Home Assistant, replacing the name from the
+  SHX. Leave it empty to keep the SHX name.
 
-A label also adds a port that has no name in the SHX. A label for a port that
-does not exist, for example on a missing second board, writes a warning to the
-app log.
+After each successful connection to the SHX, the app adds an entry for every
+supported port that has a name in the SHX and is not listed yet, and keeps
+`shx_name` current. It never changes `name`. The list stays empty until the
+first successful connection, and you must reload the configuration page to see
+it. Changes to `labels` take effect after an app restart.
+
+- The SHX does not send its built-in names, so those entries show only `port`.
+- If a port has no name in the SHX any more, the app clears `shx_name` and
+  removes the entry if you have not set `name`. An entry for a port without a
+  name in the SHX and without `name` also disappears.
+- If you delete a detected entry, it comes back without `name` at the next
+  start or when the app connects to the SHX again.
+- To include a port that has no name in the SHX, add an entry with `port` and
+  `name`. A label for a port that does not exist, for example on a missing
+  second board, writes a warning to the app log.
+- If updating `labels` fails, for example because the Supervisor refuses the
+  update, the app logs a warning and continues. It tries again only at the next
+  start or when it connects to the SHX again, not when only the MQTT connection
+  comes back.
+- Before going back to an older version of the app without restoring a backup,
+  stop the app and remove all entries that have no `port` or no `name`,
+  because they are not valid in older versions.
 
 ```yaml
 labels:
   - port: X0.1
     name: Outside temperature
   - port: Y0.1
+    shx_name: Pumpe
     name: Circulation pump
+  - port: X0.7
+    shx_name: Puffer
 ```

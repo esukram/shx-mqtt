@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Automatically lists every supported port that has a name in the SHX in the `labels` option after connecting to the controller, with its controller name in a new `shx_name` field (the controller does not send its built-in names, so those entries show only the port). The app keeps `shx_name` current and never changes `name`. Reload the configuration page after the first connection to see the list.
+
+### Changed
+
+- In `labels`, `port` is now a dropdown of all ports (searchable from Home Assistant 2027.1) instead of a text field, and `name` is optional so you can leave it empty to keep the SHX name. Existing installations need no change, and entity names, unique IDs, and MQTT topics stay the same. If you go back to an older version of the app without restoring a backup, stop the app and remove all `labels` entries that have no `port` or no `name` first.
+
 ## 0.5.0
 
 Released on 2027-01-01. The app now looks up the MQTT broker over the Supervisor's Unix socket and is ready for the announced removal of the Supervisor's TCP access.

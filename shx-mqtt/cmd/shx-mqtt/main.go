@@ -109,7 +109,7 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	if err != nil {
 		return err
 	}
-	ports, state, err := findPorts(client, log, opts.labels())
+	ports, named, state, err := findPorts(client, log, opts.labels())
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,14 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	for _, p := range ports {
 		system.Entities = append(system.Entities, p.Entity)
 	}
-	broker, err := homeassistant.FindBroker(ctx, supervisorURL, os.Getenv("SUPERVISOR_TOKEN"), os.Getenv("SUPERVISOR_SOCKET"))
+	supervisor := homeassistant.Supervisor{
+		URL: supervisorURL, Token: os.Getenv("SUPERVISOR_TOKEN"), Socket: os.Getenv("SUPERVISOR_SOCKET"),
+	}
+	if err := fillLabels(ctx, log, supervisor, named); err != nil {
+		// Only the configuration page needs them.
+		log.Warn("could not add the names from the SHX to the labels", "error", err)
+	}
+	broker, err := supervisor.FindBroker(ctx)
 	if err != nil {
 		return err
 	}
@@ -136,21 +143,20 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 
 // options are the app options in config.yaml, which also defines the defaults.
 type options struct {
-	Device   string `json:"device"`
-	BaudRate string `json:"baud_rate"`
-	Parity   string `json:"parity"`
-	StopBits string `json:"stop_bits"`
-	Labels   []struct {
-		Port string `json:"port"`
-		Name string `json:"name"`
-	} `json:"labels"`
+	Device   string  `json:"device"`
+	BaudRate string  `json:"baud_rate"`
+	Parity   string  `json:"parity"`
+	StopBits string  `json:"stop_bits"`
+	Labels   []label `json:"labels"`
 }
 
 // labels returns the names of ports that the user has set.
 func (o options) labels() map[string]string {
 	labels := map[string]string{}
 	for _, l := range o.Labels {
-		labels[l.Port] = l.Name
+		if l.Name != "" {
+			labels[l.Port] = l.Name
+		}
 	}
 	return labels
 }

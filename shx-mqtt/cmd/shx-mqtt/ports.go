@@ -22,18 +22,19 @@ type finder struct {
 	client *shx.Client
 	log    *slog.Logger
 	labels map[string]string // the names that the user has set, by port
+	named  []label           // the ports that have a name in the controller
 	ports  []port
 	state  homeassistant.State
 }
 
 // findPorts reads all inputs and outputs, and returns those that have a name in
-// the controller or a label.
-func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string) ([]port, homeassistant.State, error) {
+// the controller or a label. Named are only those with a name in the controller.
+func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string) (ports []port, named []label, state homeassistant.State, err error) {
 	f := finder{client: client, log: log, labels: labels, state: homeassistant.State{}}
 	boards := 1
 	second, err := client.HasSecondBoard()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if second {
 		boards = 2
@@ -41,12 +42,12 @@ func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string) (
 	for board := range boards {
 		for number := 1; number <= shx.InputsPerBoard; number++ {
 			if err := f.input(board, number); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 		for number := 1; number <= shx.OutputsPerBoard; number++ {
 			if err := f.output(board, number); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 	}
@@ -55,7 +56,7 @@ func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string) (
 			log.Warn("no entity for the port of a label", "port", id)
 		}
 	}
-	return f.ports, f.state, nil
+	return f.ports, f.named, f.state, nil
 }
 
 func (f *finder) input(board, number int) error {
@@ -126,12 +127,18 @@ func key(id string) string {
 // name returns the label of the port, or else its name in the controller, or
 // else the port itself.
 func (f *finder) name(id string, nameID byte) (string, error) {
-	if label := f.labels[id]; label != "" {
-		return label, nil
-	}
 	name, err := f.client.CustomName(nameID)
-	if err != nil || name == "" {
-		return id, err
+	if err != nil {
+		return "", err
+	}
+	if nameID != 0 {
+		f.named = append(f.named, label{Port: id, SHXName: name})
+	}
+	switch {
+	case f.labels[id] != "":
+		return f.labels[id], nil
+	case name == "":
+		return id, nil
 	}
 	// With the port, because an input and an output often have the same name.
 	return name + " (" + id + ")", nil
