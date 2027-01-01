@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Publishes all named or labeled inputs (`X`) and outputs (`Y`) of the base board and optional second board as read-only entities of the **SHX** device in Home Assistant: temperature inputs (°C), switch/contact inputs (on/off), room dial mode switch positions (`0` = Auto), variable-power outputs (%), and on/off outputs.
+- Option `labels` to set custom names for ports and to include ports that have no name in the SHX; existing installations need no change.
+
+### Changed
+
+- Reads port values every 30 seconds instead of only once at startup (names, labels, and the list of ports are still read on startup).
+- Stops with an error if the SHX does not answer 3 attempts of a read, so all entities become **unavailable** instead of keeping stale values; enable **Watchdog** on the app page for automatic restarts.
+
 ## 0.2.0
 
 Released on 2027-01-01. The first version that connects your SOLARier SHX heating controller and shows it in Home Assistant.

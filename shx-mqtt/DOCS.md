@@ -11,22 +11,60 @@
 ## Behavior
 
 - The app only reads from the controller and never changes any settings.
+  Nothing can be switched from Home Assistant.
 - On startup, it opens the serial port, checks that the firmware is 1.30, reads
-  and logs the main screen once, connects to the MQTT broker, and stays
-  connected until it is stopped.
-- The device **SHX** (model = main screen line 1, plus the firmware version)
-  and its diagnostic sensor **System name** (main screen line 2, exactly as on
-  the screen) appear by themselves in Home Assistant through MQTT discovery.
-- Values are read only when the app starts. Restart the app to refresh them.
-- The sensor becomes **unavailable** when the app stops or loses the broker.
-  Being available only means the app is connected to the broker, not that the
-  SHX is reachable.
-- If the controller does not answer, runs another firmware version, or no MQTT
-  broker is available at startup, the app stops with an error. Make sure the
-  controller is switched on before starting the app.
+  the main screen and the inputs and outputs of the base board (and of the
+  second board if there is one), connects to the MQTT broker, and reads the
+  port values every 30 seconds.
+- Names, labels, and the list of ports are read only when the app starts.
+  Restart the app after changing them.
+- If the controller does not answer 3 attempts of a read, runs another firmware
+  version, or no MQTT broker is available at startup, the app stops with an
+  error and all entities become **unavailable**.
+- Home Assistant restarts the app after an error only if **Watchdog** is
+  enabled on the app page; it is off by default. Turn **Watchdog** on: without
+  it, the app stays stopped until someone starts it. With it on, Home Assistant
+  tries 5 times and then gives up, so after a longer outage a manual start is
+  still needed.
+- Entities become **unavailable** when the app stops or loses the broker.
+  Because the app stops when the SHX does not answer, being available means
+  that the broker is connected and the last reads worked.
 - If the broker connection is lost later, the app reconnects by itself.
 - Because the MQTT messages are retained, the **SHX** device stays in Home
-  Assistant after you uninstall the app until you delete it there.
+  Assistant after you uninstall the app until you delete it there. When you
+  remove a label or a port, its old entity also stays in Home Assistant as
+  **unavailable** or **unknown** until you delete it.
+
+## Entities
+
+The device **SHX** (model = main screen line 1, plus the firmware version)
+appears by itself in Home Assistant through MQTT discovery with:
+
+- Diagnostic sensor **System name** (main screen line 2, exactly as on the
+  screen).
+- One entity for every input (`X`) and output (`Y`) of the existing boards that
+  has a name in the SHX or a label in the options:
+  - **Temperature input:** sensor in °C; shows **unknown** if no sensor is
+    connected.
+  - **Switch or contact input:** binary sensor (on/off).
+  - **Room dial:** sensor with the raw number of the mode switch position
+    (`0` = Auto; the other numbers are not documented yet). The setpoint knob
+    is not shown yet.
+  - **Variable output** (minimum below maximum, for example a speed-controlled
+    pump): sensor in `%` (`0` = off).
+  - **Other outputs:** binary sensor (on/off).
+  - Inputs of an unknown type are skipped with a warning in the app log.
+
+### Names
+
+- If a port has a `labels` entry, that label is used.
+- Otherwise, if the SHX stores a custom name for the port, the entity name is
+  the name plus the port, for example `Example (X0.7)`.
+- Otherwise, the entity name is the port alone, for example `X0.1`. The SHX
+  does not send its built-in names, so these ports show only the port until you
+  set a label.
+- Each port's unique ID (such as `shx-mqtt_x0_1` for `X0.1`) does not depend on
+  its label, so changing a label keeps the same entity in Home Assistant.
 
 ## Options
 
@@ -51,3 +89,24 @@ The defaults (`57600`, `none`, `1`) match the SHX as documented by the vendor
 wrong values the controller does not answer and the app stops with an error.
 Existing installations need no change because Home Assistant fills in the
 defaults.
+
+### `labels`
+
+Optional list of custom names for ports (default: empty). Existing
+installations need no change. Each entry has:
+
+- `port`: `X0.1` to `X0.16`, `X1.1` to `X1.16`, `Y0.1` to `Y0.8`, or `Y1.1` to
+  `Y1.8`.
+- `name`: non-empty name to show in Home Assistant.
+
+A label also adds a port that has no name in the SHX. A label for a port that
+does not exist, for example on a missing second board, writes a warning to the
+app log.
+
+```yaml
+labels:
+  - port: X0.1
+    name: Outside temperature
+  - port: Y0.1
+    name: Circulation pump
+```

@@ -20,45 +20,60 @@ Implemented in
 
 Implemented in
 [`shx-mqtt/internal/homeassistant/publish.go`](../shx-mqtt/internal/homeassistant/publish.go).
-All three messages are published in this order with QoS `1` and
-`retained = true` (so Home Assistant receives them even if it starts later):
+All messages are published with QoS `1` and `retained = true` (so Home
+Assistant receives them even if it starts later). On connect and after every
+reconnect, discovery, state, and status are published in this order; on each
+poll, only `shx-mqtt/state` is published.
 
 | Topic | Payload |
 | --- | --- |
-| `homeassistant/device/shx-mqtt/config` | [Device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) announcing device `SHX` (model and firmware) and one diagnostic sensor `System name`; see [`messages()`](../shx-mqtt/internal/homeassistant/publish.go). |
-| `shx-mqtt/state` | JSON `{"system_name": "<main screen line 2>"}`. |
+| `homeassistant/device/shx-mqtt/config` | [Device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) announcing device `SHX` (model and firmware), the diagnostic sensor `System name`, and one component per port (`sensor` for temperature in `°C`, variable output in `%`, and raw room dial position; `binary_sensor` for switch/contact inputs and on/off outputs); see [`discovery()`](../shx-mqtt/internal/homeassistant/publish.go). |
+| `shx-mqtt/state` | JSON object with `"system_name"` (main screen line 2) and one key per port (`x0_1`, `y1_8`, ...): numbers for temperatures, percentages, and room dial positions; `"ON"` / `"OFF"` for binary sensors; `null` for unknown values. |
 | `shx-mqtt/status` | `online` when connected; `offline` from the broker as the MQTT last will. |
 
 ### Public interface
 
-The three topic names, the device identifier (`shx-mqtt`), the sensor
-`unique_id` (`shx-mqtt_system_name`), and the state JSON key (`system_name`)
-are a public interface. Home Assistant and user automations depend on them, so
-changing any of them is a breaking change.
+The three topic names, the device identifier (`shx-mqtt`), the entity
+`unique_id`s (`shx-mqtt_system_name`, and `shx-mqtt_<key>` such as
+`shx-mqtt_x0_1` and `shx-mqtt_y1_8`, independent of any label), and the state
+JSON keys (`system_name`, `x0_1`, `y1_8`, ...) are a public interface. Port
+keys lower-case the port and replace `.` with `_`. Home Assistant and user
+automations depend on them, so changing any of them is a breaking change.
 
 ## Publishing, last will, reconnect, and limits
 
 - **Single publish loop:** the connect handler runs in another goroutine and
-  only signals a channel, so `Publish` handles all publishing.
-- **Publishing:** there is no publish timeout. For each message, the app waits
+  only signals a channel, so `Publish` handles all publishing and owns the last
+  state.
+- **Polling and state handoff:** the reader reads all discovered ports every
+  `30 s` and hands a complete `State` over through a channel with room for one.
+  A newer state replaces an unpublished older one, so a slow broker never
+  delays serial reads. Every poll is published even if nothing changed, which
+  also corrects an old state that the MQTT library sends again after a
+  reconnect.
+- **Publishing:** there is no publish timeout (`WriteTimeout` is `2 s` so a
+  stop does not block on a broken socket). For each message, the app waits
   until the broker confirms, the client reconnects, or the app stops, because a
-  slow broker can still confirm.
+  slow broker can still confirm. If the connection is closed when a new state
+  arrives, `Publish` stores it as the last state and waits for the next
+  reconnect.
 - **Last will and stop:** the last will is `offline` on `shx-mqtt/status`
-  (QoS `1`, retained). On stop, the app just exits without sending MQTT
-  `DISCONNECT` — do not add a clean disconnect. The broker sees the closed
-  connection and sends the last will, so `offline` is always the last status.
-  An `offline` from the app could be overtaken by an old `online`: after a
-  reconnect, the library reports unconfirmed messages as confirmed and sends
-  them again in any order.
+  (QoS `1`, retained). On stop, or when a serial read fails and exits the app,
+  the app exits without sending MQTT `DISCONNECT` — do not add a clean
+  disconnect. The broker sees the closed connection and sends the last will, so
+  `offline` is always the last status. An `offline` from the app could be
+  overtaken by an old `online`: after a reconnect, the library reports
+  unconfirmed messages as confirmed and sends them again in any order.
 - **Connection and reconnect:** the protocol version is fixed to MQTT 3.1.1 (no
   3.1 fallback), so the `10 s` connect timeout applies to the whole first
   connection; failure stops the app with an error. Later disconnects reconnect
   automatically (backoff capped at `30 s`, instead of the library's 10-minute
-  default) and republish the startup messages. A fixed client ID (`shx-mqtt`)
-  makes a new connection replace a broken old one.
-- **Limits:** one controller per broker (fixed ID and topics); controller data
-  and broker details are read once at startup and republished unchanged on
-  reconnect.
+  default) and publish discovery, the last state, and `online` in that order. A
+  fixed client ID (`shx-mqtt`) makes a new connection replace a broken old one.
+- **Limits:** one controller per broker (fixed ID and topics); broker details,
+  main screen, names, labels, and the list of ports are read once at startup,
+  while port values are read every `30 s`. Removing a label or port leaves its
+  old entity in Home Assistant until the user deletes it.
 
 ## Sensitive data
 

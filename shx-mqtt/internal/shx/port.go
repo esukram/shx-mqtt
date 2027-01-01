@@ -43,7 +43,7 @@ type Output struct {
 
 // Input reads an input: board 1 and number 4 is X1.4.
 func (c *Client) Input(board, number int) (Input, error) {
-	data, err := c.readRecord(inputRecord, recordIndex(board, number, inputsPerBoard, inputsPerBoard))
+	data, err := c.readRecord(inputRecord, recordIndex(board, number, InputsPerBoard, InputsPerBoard))
 	if err != nil {
 		return Input{}, err
 	}
@@ -52,7 +52,7 @@ func (c *Client) Input(board, number int) (Input, error) {
 
 // Output reads an output: board 1 and number 8 is Y1.8.
 func (c *Client) Output(board, number int) (Output, error) {
-	data, err := c.readRecord(outputRecord, recordIndex(board, number, outputsPerBoard, outputRecords))
+	data, err := c.readRecord(outputRecord, recordIndex(board, number, OutputsPerBoard, outputRecords))
 	if err != nil {
 		return Output{}, err
 	}

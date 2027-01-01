@@ -43,8 +43,8 @@ const (
 // The terminals of each board, and the number of records that it has for them.
 const (
 	boards          = 2
-	inputsPerBoard  = 16
-	outputsPerBoard = 8
+	InputsPerBoard  = 16
+	OutputsPerBoard = 8
 	outputRecords   = 12 // the last 4 have no terminal
 )
 
@@ -58,10 +58,10 @@ func readRecord(recordType byte, index int) (request, error) {
 	switch recordType {
 	case inputRecord:
 		r.name, r.dataSize = "input", 15
-		safe = index < boards*inputsPerBoard
+		safe = index < boards*InputsPerBoard
 	case outputRecord:
 		r.name, r.dataSize = "output", 21
-		safe = index < boards*outputRecords && index%outputRecords < outputsPerBoard
+		safe = index < boards*outputRecords && index%outputRecords < OutputsPerBoard
 	case boardRecord:
 		r.name, r.dataSize = "board", 7
 		safe = index == 1
