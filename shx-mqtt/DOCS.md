@@ -43,13 +43,14 @@ appears by itself in Home Assistant through MQTT discovery with:
 - Diagnostic sensor **System name** (main screen line 2, exactly as on the
   screen).
 - One entity for every input (`X`) and output (`Y`) of the existing boards that
-  has a name in the SHX or a label in the options:
+  has a name in the SHX or a label in the options (two for a room dial):
   - **Temperature input:** sensor in °C; shows **unknown** if no sensor is
     connected.
   - **Switch or contact input:** binary sensor (on/off).
-  - **Room dial:** sensor with the raw number of the mode switch position
-    (`0` = Auto; the other numbers are not documented yet). The setpoint knob
-    is not shown yet.
+  - **Room dial:** two sensors — an enum sensor for the mode switch (**Auto**,
+    **Day**, **Night**, **Off**; **unknown** for any other value) and a sensor
+    in `K` for the setpoint knob, named like the port plus ` adjustment` (for
+    example `Example (X1.1) adjustment`).
   - **Variable output** (minimum below maximum, for example a speed-controlled
     pump): sensor in `%` (`0` = off).
   - **Other outputs:** binary sensor (on/off).

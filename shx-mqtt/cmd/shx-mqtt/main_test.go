@@ -260,6 +260,11 @@ func onOffComponent(key, name string) string {
 	return fmt.Sprintf(`"%[1]s":{"name":%[2]q,"platform":"binary_sensor","unique_id":"shx-mqtt_%[1]s","value_template":"{{ value_json.%[1]s }}"}`, key, name)
 }
 
+func dialComponent(key, name string) string {
+	return fmt.Sprintf(`"%[1]s":{"device_class":"enum","name":%[2]q,"options":["Auto","Day","Night","Off"],"platform":"sensor",`+
+		`"unique_id":"shx-mqtt_%[1]s","value_template":"{{ value_json.%[1]s }}"}`, key, name)
+}
+
 func sensorComponent(key, name, attributes, unit string) string {
 	return fmt.Sprintf(`"%[1]s":{%[3]s"name":%[2]q,"platform":"sensor","state_class":"measurement","unique_id":"shx-mqtt_%[1]s",`+
 		`"unit_of_measurement":%[4]q,"value_template":"{{ value_json.%[1]s }}"}`, key, name, attributes, unit)
@@ -274,7 +279,8 @@ func TestAppPublishesPorts(t *testing.T) {
 		input(0, 7):  {shxtest.Input(temperature, 113, 0, 543), shxtest.Input(temperature, 113, 0, 0x7fff)},
 		input(0, 8):  {shxtest.Input(99, 113, 0, 0)},
 		input(0, 16): {shxtest.Input(temperature, 0, 0, 200)}, // only a label
-		input(1, 1):  {shxtest.Input(roomDial, 123, 2, -1)},
+		input(1, 1):  {shxtest.Input(roomDial, 123, 2, -1), shxtest.Input(roomDial, 123, 3, 22)},
+		input(1, 2):  {shxtest.Input(roomDial, 0, 1, 0), shxtest.Input(roomDial, 0, 4, 0x7fff)}, // 4 does not exist
 		input(1, 4):  {shxtest.Input(onOff, 125, 0, 1000), shxtest.Input(onOff, 125, 0, 0)},
 		output(0, 1): {shxtest.Output(47, 45, 100, 0), shxtest.Output(47, 45, 100, 52)},
 		output(1, 8): {shxtest.Output(125, 100, 100, 0), shxtest.Output(125, 100, 100, 100)},
@@ -282,24 +288,27 @@ func TestAppPublishesPorts(t *testing.T) {
 		name(123):    {shxtest.Name("Raum")},
 		name(125):    {shxtest.Name("Wand")},
 	}), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")),
-		`[{"port": "Y0.1", "name": "Solar"}, {"port": "X0.16", "name": "Keller"}, {"port": "Y0.2", "name": "Ventil"}]`)
+		`[{"port": "Y0.1", "name": "Solar"}, {"port": "X0.16", "name": "Keller"}, {"port": "Y0.2", "name": "Ventil"}, {"port": "X1.2", "name": "Bad"}]`)
 
 	const celsius = `"device_class":"temperature",`
 	broker.expect(t, discoveryMessage(
 		sensorComponent("x0_1", "X0.1", celsius, "°C"),
 		sensorComponent("x0_16", "Keller", celsius, "°C"),
 		sensorComponent("x0_7", "Puffer (X0.7)", celsius, "°C"),
-		`"x1_1":{"name":"Raum (X1.1)","platform":"sensor","unique_id":"shx-mqtt_x1_1","value_template":"{{ value_json.x1_1 }}"}`,
+		dialComponent("x1_1", "Raum (X1.1)"),
+		sensorComponent("x1_1_adjustment", "Raum (X1.1) adjustment", "", "K"),
+		dialComponent("x1_2", "Bad"),
+		sensorComponent("x1_2_adjustment", "Bad adjustment", "", "K"),
 		onOffComponent("x1_4", "Wand (X1.4)"),
 		sensorComponent("y0_1", "Solar", "", "%"),
 		onOffComponent("y0_2", "Ventil"),
 		onOffComponent("y1_8", "Wand (Y1.8)"),
 	),
-		stateMessage(`,"x0_1":1.6,"x0_16":20,"x0_7":54.3,"x1_1":2,"x1_4":"ON","y0_1":0,"y0_2":"OFF","y1_8":"OFF"`),
+		stateMessage(`,"x0_1":1.6,"x0_16":20,"x0_7":54.3,"x1_1":"Night","x1_1_adjustment":-0.1,"x1_2":"Day","x1_2_adjustment":0,"x1_4":"ON","y0_1":0,"y0_2":"OFF","y1_8":"OFF"`),
 		onlineMessage)
 	app.log.waitFor(t, "published")
 	app.poll <- time.Time{}
-	broker.expect(t, stateMessage(`,"x0_1":-2.3,"x0_16":20,"x0_7":null,"x1_1":2,"x1_4":"OFF","y0_1":52,"y0_2":"OFF","y1_8":"ON"`))
+	broker.expect(t, stateMessage(`,"x0_1":-2.3,"x0_16":20,"x0_7":null,"x1_1":"Off","x1_1_adjustment":2.2,"x1_2":null,"x1_2_adjustment":null,"x1_4":"OFF","y0_1":52,"y0_2":"OFF","y1_8":"ON"`))
 	if err := app.stop(); err != nil {
 		t.Error(err)
 	}
@@ -307,7 +316,7 @@ func TestAppPublishesPorts(t *testing.T) {
 level=INFO msg="connected to the SHX" firmware=1.30
 level=INFO msg="main screen" line1="SOLARier VULCANO SHX" line2="< System  Example  >"
 level=WARN msg="skipping an input of an unknown type" port=X0.8 type=99
-level=INFO msg="found the ports" count=8
+level=INFO msg="found the ports" entities=11
 level=INFO msg="published to Home Assistant"
 `
 	if log := app.log.String(); log != want {

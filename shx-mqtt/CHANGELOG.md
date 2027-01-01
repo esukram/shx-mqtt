@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Publishes all named or labeled inputs (`X`) and outputs (`Y`) of the base board and optional second board as read-only entities of the **SHX** device in Home Assistant: temperature inputs (°C), switch/contact inputs (on/off), room dial mode switch positions (`0` = Auto), variable-power outputs (%), and on/off outputs.
+- Publishes all named or labeled inputs (`X`) and outputs (`Y`) of the base board and optional second board as read-only entities of the **SHX** device in Home Assistant: temperature inputs (°C), switch/contact inputs (on/off), room dials (mode switch as Auto/Day/Night/Off and setpoint adjustment in K), variable-power outputs (%), and on/off outputs.
 - Option `labels` to set custom names for ports and to include ports that have no name in the SHX; existing installations need no change.
 
 ### Changed

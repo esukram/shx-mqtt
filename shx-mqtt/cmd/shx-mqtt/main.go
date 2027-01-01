@@ -73,7 +73,7 @@ func connect(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL s
 	if err != nil {
 		return err
 	}
-	log.Info("found the ports", "count", len(ports))
+	log.Info("found the ports", "entities", len(ports))
 	for _, p := range ports {
 		system.Entities = append(system.Entities, p.Entity)
 	}

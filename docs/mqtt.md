@@ -27,18 +27,20 @@ poll, only `shx-mqtt/state` is published.
 
 | Topic | Payload |
 | --- | --- |
-| `homeassistant/device/shx-mqtt/config` | [Device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) announcing device `SHX` (model and firmware), the diagnostic sensor `System name`, and one component per port (`sensor` for temperature in `°C`, variable output in `%`, and raw room dial position; `binary_sensor` for switch/contact inputs and on/off outputs); see [`discovery()`](../shx-mqtt/internal/homeassistant/publish.go). |
-| `shx-mqtt/state` | JSON object with `"system_name"` (main screen line 2) and one key per port (`x0_1`, `y1_8`, ...): numbers for temperatures, percentages, and room dial positions; `"ON"` / `"OFF"` for binary sensors; `null` for unknown values. |
+| `homeassistant/device/shx-mqtt/config` | [Device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) announcing device `SHX` (model and firmware), the diagnostic sensor `System name`, one component per port (`sensor` for temperature in `°C` and variable output in `%`, `binary_sensor` for switch/contact inputs and on/off outputs), and two `sensor` components per room dial (mode enum `"Auto"` / `"Day"` / `"Night"` / `"Off"`, plus setpoint adjustment in `K` named `<port name> adjustment`); see [`discovery()`](../shx-mqtt/internal/homeassistant/publish.go). |
+| `shx-mqtt/state` | JSON object with `"system_name"` (main screen line 2), one key per port (`x0_1`, `y1_8`, ...), and `<key>_adjustment` (such as `x1_1_adjustment`) for each room dial: numbers for temperatures, percentages, and setpoint adjustments; `"Auto"` / `"Day"` / `"Night"` / `"Off"` for room dial modes (positions outside 0..3 as `null`); `"ON"` / `"OFF"` for binary sensors; `null` for unknown values. |
 | `shx-mqtt/status` | `online` when connected; `offline` from the broker as the MQTT last will. |
 
 ### Public interface
 
 The three topic names, the device identifier (`shx-mqtt`), the entity
-`unique_id`s (`shx-mqtt_system_name`, and `shx-mqtt_<key>` such as
-`shx-mqtt_x0_1` and `shx-mqtt_y1_8`, independent of any label), and the state
-JSON keys (`system_name`, `x0_1`, `y1_8`, ...) are a public interface. Port
-keys lower-case the port and replace `.` with `_`. Home Assistant and user
-automations depend on them, so changing any of them is a breaking change.
+`unique_id`s (`shx-mqtt_system_name`, `shx-mqtt_<key>` such as `shx-mqtt_x0_1`
+and `shx-mqtt_y1_8`, and `shx-mqtt_<key>_adjustment` such as
+`shx-mqtt_x1_1_adjustment` for room dials, independent of any label), and the
+state JSON keys (`system_name`, `x0_1`, `x1_1_adjustment`, `y1_8`, ...) are a
+public interface. Port keys lower-case the port and replace `.` with `_`. Home
+Assistant and user automations depend on them, so changing any of them is a
+breaking change.
 
 ## Publishing, last will, reconnect, and limits
 

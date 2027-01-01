@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -36,25 +35,29 @@ type System struct {
 	Entities []Entity
 }
 
-// Entity shows a port of the controller, such as X0.1.
+// Entity shows a value of the controller.
 type Entity struct {
-	Port string
+	Key  string // in the payloads and the unique ID, such as x0_1
 	Name string
 	Kind Kind
 }
 
-// Kind is what the value of a port means, and its type in a State.
+// Kind is what the value of an entity means, and its type in a State.
 type Kind int
 
-// The kinds of ports.
+// The kinds of entities.
 const (
 	OnOff       Kind = iota // bool
 	Temperature             // float64, in °C
 	Percentage              // int
-	Position                // byte
+	DialMode                // string, one of DialModes
+	Adjustment              // float64, in K
 )
 
-// State has the values of all ports. A value is nil if it is not known.
+// DialModes are the positions of the mode switch of a room dial.
+var DialModes = []string{"Auto", "Day", "Night", "Off"}
+
+// State has the values of all entities by key. A value is nil if it is not known.
 type State map[string]any
 
 type message struct {
@@ -158,7 +161,7 @@ func (s System) discovery() message {
 		},
 	}
 	for _, e := range s.Entities {
-		components[key(e.Port)] = e.component()
+		components[e.Key] = e.component()
 	}
 	return message{discoveryTopic, toJSON(object{
 		"device": object{
@@ -178,9 +181,9 @@ func (s System) discovery() message {
 func (e Entity) component() object {
 	c := object{
 		"platform":       "sensor",
-		"unique_id":      id + "_" + key(e.Port),
+		"unique_id":      id + "_" + e.Key,
 		"name":           e.Name,
-		"value_template": "{{ value_json." + key(e.Port) + " }}",
+		"value_template": "{{ value_json." + e.Key + " }}",
 	}
 	switch e.Kind {
 	case OnOff:
@@ -192,28 +195,28 @@ func (e Entity) component() object {
 	case Percentage:
 		c["unit_of_measurement"] = "%"
 		c["state_class"] = "measurement"
-	case Position:
+	case DialMode:
+		c["device_class"] = "enum"
+		c["options"] = DialModes
+	case Adjustment:
+		c["unit_of_measurement"] = "K"
+		c["state_class"] = "measurement"
 	}
 	return c
 }
 
 func (s System) state(state State) message {
 	values := object{"system_name": s.Name}
-	for port, value := range state {
+	for key, value := range state {
 		switch value {
 		case true:
 			value = "ON"
 		case false:
 			value = "OFF"
 		}
-		values[key(port)] = value
+		values[key] = value
 	}
 	return message{stateTopic, toJSON(values)}
-}
-
-// key returns the name of a port in the payloads: x0_1 for X0.1.
-func key(port string) string {
-	return strings.ToLower(strings.ReplaceAll(port, ".", "_"))
 }
 
 // toJSON encodes a payload. It consists of texts and numbers, which cannot fail.

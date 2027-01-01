@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/homeassistant"
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/shx"
 )
 
-// port is an input or an output of the controller that Home Assistant shows.
+// port is a value of an input or an output that Home Assistant shows.
 type port struct {
 	homeassistant.Entity
 	read func() (value any, err error)
@@ -50,7 +51,7 @@ func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string) (
 		}
 	}
 	for id := range labels {
-		if _, found := f.state[id]; !found {
+		if _, found := f.state[key(id)]; !found {
 			log.Warn("no entity for the port of a label", "port", id)
 		}
 	}
@@ -71,10 +72,21 @@ func (f *finder) input(board, number int) error {
 		f.log.Warn("skipping an input of an unknown type", "port", id, "type", input.Type)
 		return nil
 	}
-	return f.add(id, input.NameID, kind, inputValue(kind, input), func() (any, error) {
-		input, err := f.client.Input(board, number)
-		return inputValue(kind, input), err
-	})
+	name, err := f.name(id, input.NameID)
+	if err != nil {
+		return err
+	}
+	add := func(key, name string, kind homeassistant.Kind) {
+		f.add(homeassistant.Entity{Key: key, Name: name, Kind: kind}, inputValue(kind, input), func() (any, error) {
+			input, err := f.client.Input(board, number)
+			return inputValue(kind, input), err
+		})
+	}
+	add(key(id), name, kind)
+	if kind == homeassistant.DialMode {
+		add(key(id)+"_adjustment", name+" adjustment", homeassistant.Adjustment)
+	}
+	return nil
 }
 
 func (f *finder) output(board, number int) error {
@@ -90,20 +102,25 @@ func (f *finder) output(board, number int) error {
 	if output.Min < output.Max {
 		kind = homeassistant.Percentage
 	}
-	return f.add(id, output.NameID, kind, outputValue(kind, output), func() (any, error) {
-		output, err := f.client.Output(board, number)
-		return outputValue(kind, output), err
-	})
-}
-
-func (f *finder) add(id string, nameID byte, kind homeassistant.Kind, value any, read func() (any, error)) error {
-	name, err := f.name(id, nameID)
+	name, err := f.name(id, output.NameID)
 	if err != nil {
 		return err
 	}
-	f.ports = append(f.ports, port{homeassistant.Entity{Port: id, Name: name, Kind: kind}, read})
-	f.state[id] = value
+	f.add(homeassistant.Entity{Key: key(id), Name: name, Kind: kind}, outputValue(kind, output), func() (any, error) {
+		output, err := f.client.Output(board, number)
+		return outputValue(kind, output), err
+	})
 	return nil
+}
+
+func (f *finder) add(entity homeassistant.Entity, value any, read func() (any, error)) {
+	f.ports = append(f.ports, port{entity, read})
+	f.state[entity.Key] = value
+}
+
+// key returns the key of a port in the payloads: x0_1 for X0.1.
+func key(id string) string {
+	return strings.ToLower(strings.ReplaceAll(id, ".", "_"))
 }
 
 // name returns the label of the port, or else its name in the controller, or
@@ -123,13 +140,16 @@ func (f *finder) name(id string, nameID byte) (string, error) {
 var inputKinds = map[shx.InputType]homeassistant.Kind{
 	shx.Switch:      homeassistant.OnOff,
 	shx.Temperature: homeassistant.Temperature,
-	shx.RoomDial:    homeassistant.Position,
+	shx.RoomDial:    homeassistant.DialMode,
 }
 
 func inputValue(kind homeassistant.Kind, input shx.Input) any {
 	switch {
-	case kind == homeassistant.Position:
-		return input.Position
+	case kind == homeassistant.DialMode:
+		if int(input.Position) < len(homeassistant.DialModes) {
+			return homeassistant.DialModes[input.Position]
+		}
+		return nil
 	case input.Value == nil:
 		return nil
 	case kind == homeassistant.OnOff:
@@ -161,7 +181,7 @@ func poll(ctx context.Context, ports []port, ticks <-chan time.Time, states chan
 			if err != nil {
 				return err
 			}
-			state[p.Port] = value
+			state[p.Key] = value
 		}
 		select {
 		case <-states:
