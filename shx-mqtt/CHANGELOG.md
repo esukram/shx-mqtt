@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.5.0-rc.1
+
+Released on 2027-01-01. Release candidate to test the MQTT broker lookup over the Supervisor's Unix socket before 0.5.0. If all entities stay **unavailable** after updating, please report it in a GitHub issue with the app log.
+
 ### Changed
 
 - Looks up the MQTT broker from the Home Assistant Supervisor over its Unix socket when available, and still uses TCP on older Supervisor versions; the Supervisor has announced that TCP access will be removed. You do not need to change anything, and the options, MQTT topics, and entities stay the same.

@@ -21,10 +21,10 @@ Implemented in
   `Authorization: Bearer $SUPERVISOR_TOKEN`, so older Supervisor versions keep
   working.
 - `shx-mqtt/config.yaml` declares `mqtt:need` so the Supervisor provides this
-  service. It does not set `supervisor_api_tcp` (Supervisor 2026.12.4 still has
-  TCP on by default). The Supervisor has announced that TCP access will be
-  removed (no date); once TCP is off for an app (`supervisor_api_tcp: false`, or
-  later by default), the app gets no token.
+  service, and sets `supervisor_api_tcp: false`. From Supervisor 2026.11.1 on
+  (the first version with app sockets), the Supervisor then gives the app no
+  token, so it can only use the socket; older versions ignore the option and
+  still provide a token for TCP.
 
 ## Topics and payloads
 
