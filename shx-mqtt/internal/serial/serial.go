@@ -17,6 +17,9 @@ type Config struct {
 	StopBits string // 1 or 2
 }
 
+// ErrUnsupportedConfig means that the port cannot work with the Config.
+var ErrUnsupportedConfig = errors.New("not supported")
+
 var (
 	baudRates = map[string]uint32{
 		"9600": unix.B9600, "19200": unix.B19200, "38400": unix.B38400, "57600": unix.B57600, "115200": unix.B115200,
@@ -29,15 +32,15 @@ var (
 func (c Config) controlFlags() (uint32, error) {
 	baudRate, ok := baudRates[c.BaudRate]
 	if !ok {
-		return 0, fmt.Errorf("baud rate %q is not supported", c.BaudRate)
+		return 0, fmt.Errorf("baud rate %q is %w", c.BaudRate, ErrUnsupportedConfig)
 	}
 	parity, ok := parities[c.Parity]
 	if !ok {
-		return 0, fmt.Errorf("parity %q is not supported", c.Parity)
+		return 0, fmt.Errorf("parity %q is %w", c.Parity, ErrUnsupportedConfig)
 	}
 	stop, ok := stopBits[c.StopBits]
 	if !ok {
-		return 0, fmt.Errorf("%q stop bits are not supported", c.StopBits)
+		return 0, fmt.Errorf("%q stop bits are %w", c.StopBits, ErrUnsupportedConfig)
 	}
 	return baudRate | parity | stop | unix.CS8 | unix.CREAD | unix.CLOCAL, nil
 }
@@ -87,7 +90,7 @@ func configure(fd int, controlFlags uint32) error {
 	}
 	const line = unix.CBAUD | unix.CSIZE | unix.PARENB | unix.PARODD | unix.CSTOPB | unix.CRTSCTS | unix.CREAD | unix.CLOCAL
 	if got.Cflag&line != want.Cflag || got.Iflag != 0 || got.Oflag != 0 || got.Lflag != 0 {
-		return errors.New("the driver did not apply the line parameters")
+		return fmt.Errorf("the line parameters are %w by the driver", ErrUnsupportedConfig)
 	}
 
 	// Discard what was received before, for example a reply to another program.

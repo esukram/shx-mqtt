@@ -21,7 +21,11 @@ const (
 // supportedVersion is the only firmware that the requests are known to be safe for.
 var supportedVersion = Version{Major: 1, Minor: 30}
 
-var errNoReply = errors.New("no valid reply")
+// ErrNoReply means that the controller does not answer, or not in a readable way.
+var ErrNoReply = errors.New("no valid reply")
+
+// ErrUnsupportedFirmware means that it is not safe to send more requests.
+var ErrUnsupportedFirmware = errors.New("not supported")
 
 // Port is an open connection to the controller.
 type Port interface {
@@ -69,7 +73,7 @@ func (c *Client) CheckFirmware() error {
 	}
 	c.version = Version{Major: data[0], Minor: data[1]}
 	if c.version != supportedVersion {
-		return fmt.Errorf("firmware version %s is not supported, only %s", c.version, supportedVersion)
+		return fmt.Errorf("firmware version %s is %w, only %s", c.version, ErrUnsupportedFirmware, supportedVersion)
 	}
 	return nil
 }
@@ -98,7 +102,7 @@ func (c *Client) read(r request) ([]byte, error) {
 		if err == nil {
 			return data, nil
 		}
-		if !errors.Is(err, errNoReply) {
+		if !errors.Is(err, ErrNoReply) {
 			return nil, fmt.Errorf("read %s: %w", r.name, err)
 		}
 	}
@@ -127,7 +131,7 @@ func (c *Client) exchange(r request) ([]byte, error) {
 			return nil, errors.New("the controller refused the request")
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			return nil, fmt.Errorf("%w (%d bytes received)", errNoReply, len(received))
+			return nil, fmt.Errorf("%w (%d bytes received)", ErrNoReply, len(received))
 		}
 		if err != nil {
 			return nil, fmt.Errorf("receive: %w", err)

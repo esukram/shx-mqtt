@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- The app no longer stops when the SHX does not answer, the serial port is missing or fails, or the MQTT broker is not available at startup. It tries again by itself, with a delay that grows from 1 second to 1 minute, and the app log shows the reason. Meanwhile, all entities are **unavailable**. After the outage, it reads the names and the list of ports again. **Watchdog** is no longer needed for such outages. Invalid options and another firmware than 1.30 still stop the app with an error.
+
 ### Fixed
 
 - When a port is no longer published (for example, when a port without a name in the SHX loses its label or the second board is removed), its old entity now becomes **unknown** instead of keeping its last value.

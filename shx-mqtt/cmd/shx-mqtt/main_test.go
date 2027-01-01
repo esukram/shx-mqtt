@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,12 +88,26 @@ func system(boards int, used records, polls ...string) shxtest.Replies {
 }
 
 // broker is an MQTT broker that accepts only the user "app" with the password "secret".
-// It runs until the tests end: the app stays connected, and closing the broker
-// would wait for it.
+// It runs until the tests end, because closing it would wait for the app.
 type broker struct {
 	*mqtt.Server
 	address  string
 	messages chan string // "<topic> <payload>", in the order of arrival
+	refuse   *refuseHook // refuses new connections while it is set
+}
+
+type refuseHook struct {
+	mqtt.HookBase
+	atomic.Bool
+}
+
+func (*refuseHook) Provides(event byte) bool { return event == mqtt.OnConnect }
+
+func (h *refuseHook) OnConnect(*mqtt.Client, packets.Packet) error {
+	if h.Load() {
+		return packets.ErrServerUnavailable
+	}
+	return nil
 }
 
 func startBroker(t *testing.T) broker {
@@ -101,11 +118,13 @@ func startBroker(t *testing.T) broker {
 			InlineClient: true, SysTopicResendInterval: 3600, Logger: slog.New(slog.DiscardHandler),
 		}),
 		messages: make(chan string, 100),
+		refuse:   new(refuseHook),
 	}
 	listener := listeners.NewTCP(listeners.Config{ID: "tcp", Address: "127.0.0.1:0"})
 	rules := &auth.Options{Ledger: &auth.Ledger{Auth: auth.AuthRules{{Username: "app", Password: "secret", Allow: true}}}}
 	for _, err := range []error{
 		b.AddHook(new(auth.Hook), rules),
+		b.AddHook(b.refuse, nil),
 		b.AddListener(listener),
 		b.Serve(),
 		b.Subscribe("#", 1, func(_ *mqtt.Client, _ packets.Subscription, p packets.Packet) {
@@ -120,9 +139,25 @@ func startBroker(t *testing.T) broker {
 	return b
 }
 
-// expect waits for the next messages and compares them with want. After a
-// reconnection, a message can arrive twice, and the will at any time.
+// expect waits for the next messages, which must be exactly want.
 func (b broker) expect(t *testing.T, want ...string) {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for _, want := range want {
+		select {
+		case got := <-b.messages:
+			if got != want {
+				t.Fatalf("got message:\n%s\nwant:\n%s", got, want)
+			}
+		case <-timeout:
+			t.Fatalf("missing message: %s", want)
+		}
+	}
+}
+
+// expectAfterReconnect is like expect after the library has connected again by
+// itself: a message can then arrive twice, and the will at any time.
+func (b broker) expectAfterReconnect(t *testing.T, want ...string) {
 	t.Helper()
 	timeout := time.After(5 * time.Second)
 	for i := 0; i < len(want); {
@@ -139,7 +174,7 @@ func (b broker) expect(t *testing.T, want ...string) {
 	}
 }
 
-// drop closes the connection of the app without a message, as when the app exits.
+// drop breaks the connection of the app.
 func (b broker) drop(t *testing.T) {
 	t.Helper()
 	client, ok := b.Clients.Get("shx-mqtt")
@@ -149,26 +184,39 @@ func (b broker) drop(t *testing.T) {
 	_ = client.Net.Conn.Close()
 }
 
-// startSupervisor simulates the Supervisor API. It returns its URL.
-func startSupervisor(t *testing.T, status int, reply string) (url string) {
+// reply is a reply of the Supervisor.
+type reply struct {
+	status int
+	body   string
+}
+
+// startSupervisor simulates the Supervisor API. Each request gets the next
+// reply, and then always the last one. It returns its URL.
+func startSupervisor(t *testing.T, replies ...reply) (url string) {
 	t.Helper()
 	t.Setenv("SUPERVISOR_TOKEN", "token")
+	var mutex sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/services/mqtt" || r.Header.Get("Authorization") != "Bearer token" {
 			t.Errorf("unexpected request: %s %v", r.URL, r.Header)
 		}
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, reply)
+		mutex.Lock()
+		defer mutex.Unlock()
+		w.WriteHeader(replies[0].status)
+		_, _ = io.WriteString(w, replies[0].body)
+		if len(replies) > 1 {
+			replies = replies[1:]
+		}
 	}))
 	t.Cleanup(server.Close)
 	return server.URL
 }
 
 // brokerReply is the reply of the Supervisor for a broker at address.
-func brokerReply(address, password string) string {
+func brokerReply(address, password string) reply {
 	host, port, _ := strings.Cut(address, ":")
-	return fmt.Sprintf(`{"result": "ok", "data": {"host": %q, "port": %s, "ssl": false, "username": "app", "password": %q, "protocol": "3.1.1", "addon": "core_mosquitto"}}`,
-		host, port, password)
+	return reply{http.StatusOK, fmt.Sprintf(`{"result": "ok", "data": {"host": %q, "port": %s, "ssl": false, "username": "app", "password": %q, "protocol": "3.1.1", "addon": "core_mosquitto"}}`,
+		host, port, password)}
 }
 
 // logBuffer can be read while the app writes to it.
@@ -198,21 +246,60 @@ func (b *logBuffer) waitFor(t *testing.T, text string) {
 	}
 }
 
-// app is a running app with a simulated controller. Its log has no times, and
-// PORT as the device.
-type app struct {
-	log  *logBuffer
-	poll chan<- time.Time
-	stop func() error
-	done <-chan error
+// serialPort is a serial port that the controller can appear on and disappear
+// from, as with a USB adapter.
+type serialPort struct {
+	path   string
+	device *os.File
 }
 
-// startApp starts the app on a simulated serial port. It polls only when the
-// test sends to poll. Labels are the option as JSON.
-func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels string) app {
+func newSerialPort(t *testing.T) *serialPort {
+	t.Helper()
+	return &serialPort{path: filepath.Join(t.TempDir(), "port")}
+}
+
+func (p *serialPort) plugIn(t *testing.T, replies shxtest.Replies) {
 	t.Helper()
 	path, device := serialtest.NewPort(t)
 	shxtest.Start(t, device, replies)
+	p.device = device
+	if err := os.Symlink(path, p.path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p *serialPort) unplug(t *testing.T) {
+	t.Helper()
+	if err := os.Remove(p.path); err != nil {
+		t.Fatal(err)
+	}
+	_ = p.device.Close()
+}
+
+// app is a running app with a simulated controller. Its log has no times, and
+// PORT as the device.
+type app struct {
+	port   *serialPort
+	log    *logBuffer
+	poll   chan<- time.Time
+	delays <-chan time.Duration
+	retry  chan<- time.Time
+	stop   func() error
+	done   <-chan error
+}
+
+// startApp starts the app on a simulated serial port. It polls only when the
+// test sends to poll. After a failure, it sends the delay to delays and waits
+// until the test sends to retry. Labels are the option as JSON.
+func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels string) app {
+	t.Helper()
+	port := newSerialPort(t)
+	port.plugIn(t, replies)
+	return startAppOn(t, port, supervisorURL, labels)
+}
+
+func startAppOn(t *testing.T, port *serialPort, supervisorURL, labels string) app {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	log := new(logBuffer)
@@ -229,13 +316,40 @@ func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels strin
 	})
 	done := make(chan error, 1)
 	poll := make(chan time.Time)
+	delays := make(chan time.Duration, 100)
+	retry := make(chan time.Time)
+	after := func(d time.Duration) <-chan time.Time {
+		delays <- d
+		return retry
+	}
 	options := writeOptions(t, fmt.Sprintf(
-		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "labels": %s}`, path, labels))
-	go func() { done <- run(ctx, slog.New(handler), options, supervisorURL, poll) }()
-	return app{log: log, poll: poll, done: done, stop: func() error {
+		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "labels": %s}`, port.path, labels))
+	go func() { done <- run(ctx, slog.New(handler), options, supervisorURL, poll, after) }()
+	return app{port: port, log: log, poll: poll, delays: delays, retry: retry, done: done, stop: func() error {
 		cancel()
-		return <-done
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(time.Second):
+			return errors.New("the app does not stop")
+		}
 	}}
+}
+
+// expectFailure waits until the app has failed and waits for want before it
+// tries again.
+func (a app) expectFailure(t *testing.T, want time.Duration) {
+	t.Helper()
+	select {
+	case got := <-a.delays:
+		if got != want {
+			t.Fatalf("got delay %v, want %v", got, want)
+		}
+	case err := <-a.done:
+		t.Fatalf("the app ended: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no failure, log:\n%s", a.log)
+	}
 }
 
 // discoveryMessage returns the discovery message with the components of ports.
@@ -288,7 +402,7 @@ func TestAppPublishesPorts(t *testing.T) {
 		name(113):    {shxtest.Name("Puffer")},
 		name(123):    {shxtest.Name("Raum")},
 		name(125):    {shxtest.Name("Wand")},
-	}, shxtest.Firmware130), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")),
+	}, shxtest.Firmware130), startSupervisor(t, brokerReply(broker.address, "secret")),
 		`[{"port": "Y0.1", "name": "Solar"}, {"port": "X0.16", "name": "Keller"}, {"port": "Y0.2", "name": "Ventil"}, {"port": "X1.2", "name": "Bad"}]`)
 
 	const celsius = `"device_class":"temperature",`
@@ -323,7 +437,6 @@ level=INFO msg="published to Home Assistant"
 	if log := app.log.String(); log != want {
 		t.Errorf("got log:\n%s\nwant:\n%s", log, want)
 	}
-	broker.drop(t)
 	broker.expect(t, offlineMessage)
 	// Home Assistant gets the retained messages when it starts later.
 	if n := len(broker.Topics.Messages("homeassistant/#")) + len(broker.Topics.Messages("shx-mqtt/#")); n != 3 {
@@ -336,7 +449,7 @@ func TestAppPublishesLastStateAfterReconnect(t *testing.T) {
 	broker := startBroker(t)
 	app := startApp(t, system(1, records{
 		output(0, 1): {shxtest.Output(47, 100, 100, 0), shxtest.Output(47, 100, 100, 100)},
-	}, shxtest.Firmware130), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")), `[{"port": "Y1.1", "name": "Missing"}]`)
+	}, shxtest.Firmware130), startSupervisor(t, brokerReply(broker.address, "secret")), `[{"port": "Y1.1", "name": "Missing"}]`)
 	discovery := discoveryMessage(onOffComponent("y0_1", "Y0.1"))
 	broker.expect(t, discovery, stateMessage(`,"y0_1":"OFF"`), onlineMessage)
 	app.log.waitFor(t, "published")
@@ -344,69 +457,258 @@ func TestAppPublishesLastStateAfterReconnect(t *testing.T) {
 	app.poll <- time.Time{}
 	broker.expect(t, stateMessage(`,"y0_1":"ON"`))
 	broker.drop(t)
-	broker.expect(t, discovery, stateMessage(`,"y0_1":"ON"`), onlineMessage)
+	broker.expectAfterReconnect(t, discovery, stateMessage(`,"y0_1":"ON"`), onlineMessage)
 	if err := app.stop(); err != nil {
 		t.Error(err)
 	}
 }
 
-// The app ends when the controller does not answer any more, so that the values
-// become unavailable in Home Assistant.
-func TestAppFailsWhenControllerIsLost(t *testing.T) {
+// oneOutput is a controller with only the port Y0.1, which has the name ID
+// nameID and these values in percent at the reads. Polls are as in system.
+func oneOutput(nameID byte, values []int16, polls ...string) shxtest.Replies {
+	var entries []string
+	for _, value := range values {
+		entries = append(entries, shxtest.Output(nameID, 100, 100, value))
+	}
+	return system(1, records{output(0, 1): entries, name(113): {shxtest.Name("Pumpe")}}, polls...)
+}
+
+var (
+	outputMessages = []string{discoveryMessage(onOffComponent("y0_1", "Y0.1")), stateMessage(`,"y0_1":"OFF"`), onlineMessage}
+	// The same controller after the owner has set a name.
+	renamedMessages = []string{discoveryMessage(onOffComponent("y0_1", "Pumpe (Y0.1)")), stateMessage(`,"y0_1":"ON"`), onlineMessage}
+)
+
+// When the controller does not answer any more, the values become unavailable.
+// They come back with fresh values, and with what has changed in the meantime.
+func TestAppRecoversWhenControllerIsSilent(t *testing.T) {
+	lostDuringPoll := oneOutput(47, []int16{0}, shxtest.Firmware130)
+	lostDuringPoll.Records[output(0, 1)] = append(lostDuringPoll.Records[output(0, 1)], "")
 	for name, test := range map[string]struct {
-		output string
-		polls  []string
-		want   string
+		controller shxtest.Replies
+		want       string
 	}{
-		"before a poll": {shxtest.Unexpected, []string{"", "", ""}, "read firmware version: no valid reply"},
-		"during a poll": {"", []string{shxtest.Firmware130}, "read output record 0: no valid reply"},
+		"before a poll": {oneOutput(47, []int16{0}, "", "", ""), "read firmware version: no valid reply"},
+		"during a poll": {lostDuringPoll, "read output record 0: no valid reply"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			expectFailedPoll(t, test.output, test.polls, test.want)
+			broker := startBroker(t)
+			app := startApp(t, test.controller, startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+			broker.expect(t, outputMessages...)
+			app.poll <- time.Time{}
+			app.expectFailure(t, time.Second)
+			for _, want := range []string{test.want, "delay=1s", "baud_rate, parity and stop_bits"} {
+				app.log.waitFor(t, want)
+			}
+			broker.expect(t, offlineMessage)
+
+			app.port.unplug(t)
+			app.port.plugIn(t, oneOutput(113, []int16{100}))
+			app.retry <- time.Time{}
+			broker.expect(t, renamedMessages...)
+			if err := app.stop(); err != nil {
+				t.Error(err)
+			}
+			broker.expect(t, offlineMessage)
 		})
 	}
 }
 
-// The reads are only known to be safe for the supported firmware.
+// The reads are only known to be safe for the supported firmware. The simulator
+// fails the test if the app reads anything else.
 func TestAppFailsWhenFirmwareChanges(t *testing.T) {
-	expectFailedPoll(t, shxtest.Unexpected, []string{firmware120}, "firmware version 1.20 is not supported, only 1.30")
-}
-
-// expectFailedPoll starts the app with the port Y0.1 and polls once. OutputEntry
-// is what the port replies at the poll, and polls are the firmware replies. The
-// app must end with the error want.
-func expectFailedPoll(t *testing.T, outputEntry string, polls []string, want string) {
-	t.Helper()
 	broker := startBroker(t)
-	app := startApp(t, system(1, records{
-		output(0, 1): {shxtest.Output(47, 100, 100, 0), outputEntry},
-	}, polls...), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")), `[]`)
-	broker.expect(t, discoveryMessage(onOffComponent("y0_1", "Y0.1")), stateMessage(`,"y0_1":"OFF"`), onlineMessage)
+	app := startApp(t, oneOutput(47, []int16{0}, firmware120), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	broker.expect(t, outputMessages...)
 	app.poll <- time.Time{}
-	if err := <-app.done; err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("got %v, want %s", err, want)
-	}
-	broker.drop(t)
+	expectOtherFirmware(t, app)
 	broker.expect(t, offlineMessage)
 }
 
-func TestAppFailsWithoutBroker(t *testing.T) {
+func TestAppFailsWhenControllerReturnsWithOtherFirmware(t *testing.T) {
 	broker := startBroker(t)
-	for name, test := range map[string]struct {
-		status      int
-		reply, want string
-	}{
-		"no broker app":  {http.StatusBadRequest, `{"result": "error", "message": "Service not enabled"}`, "Service not enabled"},
-		"not JSON":       {http.StatusBadGateway, "x", "502 Bad Gateway"},
-		"wrong password": {http.StatusOK, brokerReply(broker.address, "WRONG"), "connect to the MQTT broker"},
+	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	broker.expect(t, outputMessages...)
+	app.port.unplug(t)
+	app.poll <- time.Time{}
+	app.expectFailure(t, time.Second)
+	app.port.plugIn(t, shxtest.Replies{Firmware: []string{firmware120}})
+	app.retry <- time.Time{}
+	expectOtherFirmware(t, app)
+	broker.expect(t, offlineMessage)
+}
+
+// The simulator fails the test if the app sends a second request.
+func TestAppFailsOnOtherFirmware(t *testing.T) {
+	expectOtherFirmware(t, startApp(t, shxtest.Replies{Firmware: []string{firmware120}}, "unused", `[]`))
+}
+
+func expectOtherFirmware(t *testing.T, app app) {
+	t.Helper()
+	select {
+	case err := <-app.done:
+		if err == nil || !strings.Contains(err.Error(), "firmware version 1.20 is not supported, only 1.30") {
+			t.Errorf("got %v, want unsupported firmware", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the app did not end, log:\n%s", app.log)
+	}
+}
+
+func TestAppFailsOnInvalidOptions(t *testing.T) {
+	for name, options := range map[string]string{
+		"not JSON":    `{`,
+		"no device":   `{"device": null}`,
+		"baud rate":   `{"device": "/missing", "baud_rate": "1", "parity": "none", "stop_bits": "1"}`,
+		"not applied": ``, // a pseudo terminal does not support parity
 	} {
 		t.Run(name, func(t *testing.T) {
-			app := startApp(t, system(1, nil), startSupervisor(t, test.status, test.reply), `[]`)
-			err := <-app.done
-			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "WRONG") {
-				t.Errorf("got %v, want %s", err, test.want)
+			if options == "" {
+				path, _ := serialtest.NewPort(t)
+				options = fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "even", "stop_bits": "1"}`, path)
+			}
+			after := func(time.Duration) <-chan time.Time {
+				t.Error("the app tries again")
+				return time.After(0)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := run(ctx, slog.New(slog.DiscardHandler), writeOptions(t, options), "unused", nil, after); err == nil {
+				t.Error("no error")
 			}
 		})
+	}
+}
+
+// After a power cut, the app can start before the broker.
+func TestAppWaitsForBroker(t *testing.T) {
+	broker := startBroker(t)
+	web := httptest.NewUnstartedServer(nil)
+	web.Config.ErrorLog = log.New(io.Discard, "", 0)
+	web.StartTLS()
+	t.Cleanup(web.Close)
+	tls := brokerReply(web.Listener.Addr().String(), "secret")
+	tls.body = strings.Replace(tls.body, `"ssl": false`, `"ssl": true`, 1)
+	for name, test := range map[string]struct {
+		first reply
+		want  string
+	}{
+		"no broker app":       {reply{http.StatusBadRequest, `{"result": "error", "message": "Service not enabled"}`}, "Service not enabled"},
+		"not JSON":            {reply{http.StatusBadGateway, "x"}, "502 Bad Gateway"},
+		"wrong password":      {brokerReply(broker.address, "WRONG"), "connect to the MQTT broker"},
+		"nothing listens":     {brokerReply("127.0.0.1:1", "secret"), "connection refused"},
+		"unknown certificate": {tls, "certificate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, test.first, brokerReply(broker.address, "secret")), `[]`)
+			app.expectFailure(t, time.Second)
+			app.port.unplug(t)
+			app.port.plugIn(t, oneOutput(47, []int16{0}))
+			app.retry <- time.Time{}
+			broker.expect(t, outputMessages...)
+			if err := app.stop(); err != nil {
+				t.Error(err)
+			}
+			broker.expect(t, offlineMessage)
+			if log := app.log.String(); !strings.Contains(log, test.want) || strings.Contains(log, "WRONG") {
+				t.Errorf("want %s in the log:\n%s", test.want, log)
+			}
+		})
+	}
+}
+
+// The delay starts again only after the app has worked for a while. Otherwise a
+// controller that always fails soon after the start would get a retry each second.
+func TestAppDelaysRetries(t *testing.T) {
+	broker := startBroker(t)
+	app := startAppOn(t, newSerialPort(t), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	for _, seconds := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
+		app.expectFailure(t, seconds*time.Second)
+		app.retry <- time.Time{}
+	}
+	app.expectFailure(t, time.Minute)
+
+	next := stateMessage(`,"y0_1":"ON"`)
+	for _, test := range []struct {
+		polls int
+		want  time.Duration
+	}{{1, time.Minute}, {2, time.Second}} {
+		app.port.plugIn(t, oneOutput(47, []int16{0, 100}, slices.Repeat([]string{shxtest.Firmware130}, test.polls)...))
+		app.retry <- time.Time{}
+		broker.expect(t, outputMessages...)
+		for range test.polls {
+			app.poll <- time.Time{}
+			broker.expect(t, next)
+		}
+		if got, want := strings.Contains(app.log.String(), "stable again"), test.polls == 2; got != want {
+			t.Errorf("after %d polls: recovery in the log: %v, want %v", test.polls, got, want)
+		}
+		app.port.unplug(t)
+		app.poll <- time.Time{}
+		app.expectFailure(t, test.want)
+		broker.expect(t, offlineMessage)
+	}
+	if err := app.stop(); err != nil {
+		t.Errorf("stop during a wait: %v", err)
+	}
+}
+
+// The controller is lost while the library tries to connect to the broker again.
+// This must not bring back the old values.
+func TestAppStaysOfflineWhenBrokerReturns(t *testing.T) {
+	broker := startBroker(t)
+	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	broker.expect(t, outputMessages...)
+	app.log.waitFor(t, "published")
+	broker.refuse.Store(true)
+	broker.drop(t)
+	broker.expect(t, offlineMessage)
+	app.log.waitFor(t, "lost the connection to the MQTT broker")
+	app.port.unplug(t)
+	app.poll <- time.Time{}
+	app.expectFailure(t, time.Second)
+	broker.refuse.Store(false)
+	// The library would connect again after 1 second.
+	select {
+	case got := <-broker.messages:
+		t.Fatalf("got message during the outage: %s", got)
+	case <-time.After(1500 * time.Millisecond):
+	}
+
+	app.port.plugIn(t, oneOutput(113, []int16{100}))
+	app.retry <- time.Time{}
+	broker.expect(t, renamedMessages...)
+	if err := app.stop(); err != nil {
+		t.Error(err)
+	}
+	broker.expect(t, offlineMessage)
+}
+
+// The broker accepts the connection but does not answer. The app must close it
+// at once: the broker could still accept it later, with the client ID of the app.
+func TestAppStopsDuringBrokerConnection(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(listener.Addr().String(), "secret")), `[]`)
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.stop(); err != nil {
+		t.Error(err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Error("the connection is still open")
 	}
 }
 
@@ -425,7 +727,7 @@ func TestAppStopsDuringRead(t *testing.T) {
 		n, _ := io.ReadFull(device, request) // ends when the app closes the port
 		more <- n
 	}()
-	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused", nil); err != nil {
+	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused", nil, time.After); err != nil {
 		t.Errorf("got %v, want no error", err)
 	}
 	if n := <-more; n > 0 {
@@ -433,14 +735,6 @@ func TestAppStopsDuringRead(t *testing.T) {
 	}
 	if elapsed := time.Since(stopped); elapsed > 500*time.Millisecond {
 		t.Errorf("took %v, want an immediate stop", elapsed)
-	}
-}
-
-// The simulator fails the test if the app sends a second request.
-func TestAppStopsOnOtherFirmware(t *testing.T) {
-	err := <-startApp(t, shxtest.Replies{Firmware: []string{firmware120}}, "unused", `[]`).done
-	if err == nil || !strings.Contains(err.Error(), "1.20 is not supported") {
-		t.Errorf("got %v, want unsupported firmware", err)
 	}
 }
 
