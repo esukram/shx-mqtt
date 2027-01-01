@@ -69,6 +69,10 @@ appears by itself in Home Assistant through MQTT discovery with:
   - **Other outputs:** binary sensor (on/off).
   - Inputs of an unknown type are skipped with a warning in the app log.
 
+An output entity shows what the SHX requests, not whether the device is running.
+If someone sets the manual switch of an output on the SHX board to always on or
+always off, Home Assistant probably does not show this (not tested).
+
 ### Names
 
 - You can also rename a port that is already in Home Assistant in its entity
