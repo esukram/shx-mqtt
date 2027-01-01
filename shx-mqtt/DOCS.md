@@ -14,13 +14,14 @@
   Nothing can be switched from Home Assistant.
 - On startup, it opens the serial port, checks that the firmware is 1.30, reads
   the main screen and the inputs and outputs of the base board (and of the
-  second board if there is one), connects to the MQTT broker, and reads the
-  port values every 30 seconds.
+  second board if there is one), and connects to the MQTT broker. Then, every 30
+  seconds, it checks the firmware version again and reads the port values.
 - Names, labels, and the port list and types are only read on startup; restart
   the app for changes to take effect.
 - If the controller does not answer 3 attempts of a read, runs another firmware
-  version, or no MQTT broker is available at startup, the app stops with an
-  error and all entities become **unavailable**.
+  version (at startup or later, for example after an update), or no MQTT broker
+  is available at startup, the app stops with an error and all entities become
+  **unavailable**.
 - Home Assistant restarts the app after an error only if **Watchdog** is
   enabled on the app page; it is off by default. Turn **Watchdog** on: without
   it, the app stays stopped until someone starts it. With it on, Home Assistant

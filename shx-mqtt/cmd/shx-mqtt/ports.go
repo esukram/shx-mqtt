@@ -165,15 +165,18 @@ func outputValue(kind homeassistant.Kind, output shx.Output) any {
 	return output.Value
 }
 
-// poll reads the ports at each tick until a read fails or ctx is done. States
-// has room for one state: a new one replaces one that is not published yet, so
-// that a slow broker does not delay the reads.
-func poll(ctx context.Context, ports []port, ticks <-chan time.Time, states chan homeassistant.State) error {
+// poll checks the firmware and then reads the ports at each tick, until one of
+// them fails or ctx is done. States has room for one state: a new one replaces
+// one that is not published yet, so that a slow broker does not delay the reads.
+func poll(ctx context.Context, client *shx.Client, ports []port, ticks <-chan time.Time, states chan homeassistant.State) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticks:
+		}
+		if err := client.CheckFirmware(); err != nil {
+			return err
 		}
 		state := homeassistant.State{}
 		for _, p := range ports {
