@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.2.0
+
+Released on 2027-01-01. The first version that connects your SOLARier SHX heating controller and shows it in Home Assistant.
+
 ### Added
 
 - Reads the firmware version and the two main screen lines from the SHX controller on startup (read-only) and writes them to the app log.
