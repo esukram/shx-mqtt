@@ -33,7 +33,7 @@ Run `scripts/lint.sh` and `scripts/test.sh` before committing or opening a PR.
 ## Tool versions
 
 - `scripts/tools.sh` is the single source of truth for tool versions. Do not duplicate tool versions in `.github/workflows/ci.yaml` or rely on host-installed Go/linters.
-- `.github/renovate.json` has custom regex managers for `*_IMAGE=` and `APP_LINTER_SOURCE=` in `scripts/tools.sh`, so preserve their naming/format when editing `scripts/tools.sh`.
+- `.github/renovate.json` has a custom regex manager for `*_IMAGE=` in `scripts/tools.sh`, so preserve that naming/format.
 
 ## Documentation
 

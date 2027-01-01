@@ -14,5 +14,4 @@ echo "==> hadolint"
 in_container "$HADOLINT_IMAGE" hadolint Dockerfile
 
 echo "==> Home Assistant app linter"
-app_linter=$(podman build -q "$APP_LINTER_SOURCE")
-in_container -e INPUT_PATH=/src -e INPUT_COMMUNITY=false "$app_linter"
+in_container -e INPUT_PATH=/src -e INPUT_COMMUNITY=false "$APP_LINTER_IMAGE"
