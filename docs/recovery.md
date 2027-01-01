@@ -12,8 +12,9 @@ Implemented in `run` and `connect` in
   the ports and the names, updates `labels` in the Supervisor (see
   [mqtt.md](mqtt.md)), looks up the broker, connects to it, and polls until
   something fails. Nothing is kept from the attempt before, because the SHX can
-  come back with other settings. The app reads the options it uses
-  (`/data/options.json`) only once at startup.
+  come back with other settings. The only exception is which ports without a
+  name are already in the log, so that an outage does not repeat them. The app
+  reads the options it uses (`/data/options.json`) only once at startup.
 - Updating `labels` does not end the attempt when it fails: the app logs a
   warning and continues, because only the configuration page needs the detected
   names. If the update fails, the app tries it again only at its next start or
