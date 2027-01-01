@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- App icon, shown in the app store, on the app page, and on the update entity.
+
 ## 0.6.0
 
 Released on 2027-01-01. The `labels` option now lists the ports that have a name in the SHX, and the app runs with its own AppArmor profile, raising its security rating to 8.
