@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <title>Collector roof</title>
+  <defs>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#ffb338"/><stop offset="1" stop-color="#f34c27"/>
+    </linearGradient>
+    <linearGradient id="enamel" x2="0" y2="1">
+      <stop stop-color="#fffcf0"/><stop offset="1" stop-color="#aae3d9"/>
+    </linearGradient>
+  </defs>
+  <path d="M16 48L64 10l48 38v35H16Z" fill="#10434a"/>
+  <path d="M8 53L64 8l56 45" stroke="#197681" fill="none" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M64 27v7 M37 46l5 3 M91 46l-5 3" stroke="#ffc94e" fill="none" stroke-width="7" stroke-linecap="round"/>
+  <path d="M47 60a17 17 0 0 1 34 0Z" fill="url(#tile)"/>
+  <path d="M50 104h28v13q0 6-6 6H56q-6 0-6-6Z" fill="#97e3d4" stroke="#197681" stroke-width="6"/>
+  <path d="M16 62h96q13 0 10 13l-6 27q-2 9-12 9H24q-10 0-12-9L6 75Q3 62 16 62Z" fill="url(#enamel)" stroke="#197681" stroke-width="6"/>
+  <path d="M20 68h88q8 0 6 8l-5 22q-2 7-9 7H28q-7 0-9-7l-5-22q-2-8 6-8Z" fill="#073840"/>
+  <g fill="#ffd151">
+    <circle cx="27" cy="79" r="6"/><circle cx="45.5" cy="79" r="6"/><circle cx="64" cy="79" r="6"/><circle cx="82.5" cy="79" r="6"/><circle cx="101" cy="79" r="6"/>
+    <circle cx="36.25" cy="94" r="6"/><circle cx="54.75" cy="94" r="6"/><circle cx="73.25" cy="94" r="6"/><circle cx="91.75" cy="94" r="6"/>
+  </g>
+</svg>
