@@ -7,6 +7,7 @@
 - `scripts/` — lint, format, and test scripts shared between local development and CI (`.github/workflows/ci.yaml`).
 - `DEVELOPMENT.md` — contributor guide covering setup, tests, and the release process.
 - `repository.yaml` — Home Assistant app repository metadata.
+- `t3.json` — T3 Code project file; it sets the project icon.
 
 ## Scripts
 
