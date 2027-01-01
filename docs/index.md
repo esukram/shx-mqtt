@@ -14,7 +14,7 @@ controller.
 | [telegrams.md](telegrams.md) | Telegram layout, replies, checksum, and read/retry behavior. | Working on framing, parsing, or error handling. |
 | [records.md](records.md) | Records read by the app, offsets, text encoding, and sensitive fields. | Decoding controller data or adding record fields. |
 | [recovery.md](recovery.md) | Attempts and their delay after a failure, and which errors end the app. | Changing error handling, or adding a new error. |
-| [mqtt.md](mqtt.md) | Broker lookup, MQTT topics and payloads, public interface, reconnect, and last will. | Changing MQTT publishing, discovery, or broker setup. |
+| [mqtt.md](mqtt.md) | Supervisor API (app options, broker lookup), MQTT topics and payloads, public interface, reconnect, and last will. | Changing MQTT publishing, discovery, or Supervisor calls. |
 
 For how the test suite is organized and run, see
 [Tests in DEVELOPMENT.md](../DEVELOPMENT.md#tests).

@@ -28,6 +28,7 @@ import (
 
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/serial"
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/serial/serialtest"
+	"github.com/esukram/shx-mqtt/shx-mqtt/internal/shx"
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/shx/shxtest"
 )
 
@@ -223,11 +224,22 @@ func startSupervisorSocket(t *testing.T, replies ...reply) {
 func supervisor(t *testing.T, authorization string, replies ...reply) http.HandlerFunc {
 	var mutex sync.Mutex
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/services/mqtt" || r.Header.Get("Authorization") != authorization {
-			t.Errorf("unexpected request: %s %v", r.URL, r.Header)
+		if r.Header.Get("Authorization") != authorization {
+			t.Errorf("unexpected authorization: %s %v", r.URL, r.Header)
 		}
 		mutex.Lock()
 		defer mutex.Unlock()
+		switch r.Method + " " + r.URL.Path {
+		case "GET /addons/self/info":
+			_, _ = io.WriteString(w, `{"result": "ok", "data": {"options": {}}}`)
+			return
+		case "POST /addons/self/options":
+			_, _ = io.WriteString(w, `{"result": "ok", "data": {}}`)
+			return
+		case "GET /services/mqtt":
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
 		w.WriteHeader(replies[0].status)
 		_, _ = io.WriteString(w, replies[0].body)
 		if len(replies) > 1 {
@@ -456,6 +468,7 @@ level=INFO msg="connected to the SHX" firmware=1.30
 level=INFO msg="main screen" line1="SOLARier VULCANO SHX" line2="< System  Example  >"
 level=WARN msg="skipping an input of an unknown type" port=X0.8 type=99
 level=INFO msg="found the ports" entities=11
+level=INFO msg="updated the labels in the app options"
 level=INFO msg="published to Home Assistant"
 `
 	if log := app.log.String(); log != want {
@@ -465,6 +478,94 @@ level=INFO msg="published to Home Assistant"
 	// Home Assistant gets the retained messages when it starts later.
 	if n := len(broker.Topics.Messages("homeassistant/#")) + len(broker.Topics.Messages("shx-mqtt/#")); n != 3 {
 		t.Errorf("got %d retained messages, want 3", n)
+	}
+}
+
+// The stored options are newer than those that the app has read at its start, and
+// have a secret. The app must change only the labels, and write only a change.
+func TestAppFillsLabels(t *testing.T) {
+	const filled = `{"options":{"device":"!secret port","labels":[` +
+		`{"port":"Y0.1","shx_name":"Pumpe","name":"Solar"},{"port":"X0.1"}]}}`
+	for name, test := range map[string]struct {
+		labels string // at the start of the app
+		output string // the name of Y0.1 in Home Assistant
+		stored string
+		status int
+		want   []string // the bodies of the writes
+		log    string
+	}{
+		"new":        {`[{"port": "Y0.1", "name": "Solar"}]`, "Solar", `{"device": "!secret port", "labels": [{"port": "Y0.1", "name": "Solar"}]}`, http.StatusOK, []string{filled}, "updated the labels"},
+		"unchanged":  {`[]`, "Pumpe (Y0.1)", `{"labels": [{"port": "Y0.1", "shx_name": "Pumpe"}, {"port": "X0.1"}]}`, http.StatusOK, nil, "published"},
+		"refused":    {`[]`, "Pumpe (Y0.1)", `{"device": "!secret port", "labels": [{"port": "Y0.1", "name": "Solar"}]}`, http.StatusBadRequest, []string{filled}, "could not add the names"},
+		"no options": {`[]`, "Pumpe (Y0.1)", `null`, http.StatusOK, nil, "the reply has no options"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			broker := startBroker(t)
+			writes := make(chan string, 10)
+			others := supervisor(t, "Bearer token", brokerReply(broker.address, "secret"))
+			mux := http.NewServeMux()
+			mux.Handle("/", others)
+			mux.HandleFunc("GET /addons/self/info", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"result": "ok", "data": {"options": `+test.stored+`}}`)
+			})
+			mux.HandleFunc("POST /addons/self/options", func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				writes <- string(body)
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, `{"result": "ok", "data": {}}`)
+			})
+			server := httptest.NewServer(mux)
+			t.Cleanup(server.Close)
+			t.Setenv("SUPERVISOR_TOKEN", "token")
+			t.Setenv("SUPERVISOR_SOCKET", "/missing")
+
+			controller := oneOutput(113, []int16{0})
+			controller.Records[input(0, 1)] = []string{shxtest.Input(temperature, 76, 0, 200)} // a built-in name
+			app := startApp(t, controller, server.URL, test.labels)
+			broker.expect(t, discoveryMessage(
+				sensorComponent("x0_1", "X0.1", `"device_class":"temperature",`, "°C"),
+				onOffComponent("y0_1", test.output),
+			), stateMessage(`,"x0_1":20,"y0_1":"OFF"`), onlineMessage)
+			app.log.waitFor(t, test.log)
+			if err := app.stop(); err != nil {
+				t.Error(err)
+			}
+			close(writes)
+			var got []string
+			for body := range writes {
+				got = append(got, body)
+			}
+			if !slices.Equal(got, test.want) {
+				t.Errorf("got writes %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestMergeLabels(t *testing.T) {
+	named := []label{{Port: "X0.1"}, {Port: "X0.7", SHXName: "Puffer"}, {Port: "Y0.1", SHXName: "Pumpe"}}
+	got := mergeLabels([]label{
+		{Port: "Y0.1", SHXName: "Old", Name: "Solar"},
+		{Port: "X0.16", Name: "Keller"},                 // only a label
+		{Port: "Y1.1", SHXName: "Gone", Name: "Ventil"}, // the second board is gone
+		{Port: "Y1.2", SHXName: "Gone"},
+		{Name: "No port"},
+		{Port: "Y0.1", Name: "Twice"},
+	}, named)
+	want := []label{
+		{Port: "Y0.1", SHXName: "Pumpe", Name: "Solar"},
+		{Port: "X0.16", Name: "Keller"},
+		{Port: "Y1.1", Name: "Ventil"},
+		{Name: "No port"},
+		{Port: "Y0.1", SHXName: "Pumpe", Name: "Twice"},
+		{Port: "X0.1"},
+		{Port: "X0.7", SHXName: "Puffer"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if again := mergeLabels(got, named); !slices.Equal(again, got) {
+		t.Errorf("the second merge changes the labels: %v", again)
 	}
 }
 
@@ -799,9 +900,9 @@ func TestAppStopsDuringRead(t *testing.T) {
 }
 
 func TestReadOptions(t *testing.T) {
-	got, err := readOptions(writeOptions(t, `{"device": "/dev/ttyUSB0", "baud_rate": "9600", "parity": "even", "stop_bits": "2", "labels": [{"port": "X0.1", "name": "Solar"}]}`))
+	got, err := readOptions(writeOptions(t, `{"device": "/dev/ttyUSB0", "baud_rate": "9600", "parity": "even", "stop_bits": "2", "labels": [{"port": "X0.1", "name": "Solar"}, {"port": "X0.1", "shx_name": "Puffer"}]}`))
 	if err != nil || got.Device != "/dev/ttyUSB0" || got.BaudRate != "9600" || got.Parity != "even" || got.StopBits != "2" ||
-		len(got.Labels) != 1 || got.labels()["X0.1"] != "Solar" {
+		len(got.labels()) != 1 || got.labels()["X0.1"] != "Solar" {
 		t.Errorf("got %v, %v", got, err)
 	}
 	for _, content := range []string{`{"device": null}`, `{}`, `{`} {
@@ -836,6 +937,18 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 			t.Fatalf("config.yaml has no %s", pattern)
 		}
 		return string(match[1])
+	}
+	var ports []string
+	for board := range 2 {
+		for number := 1; number <= shx.InputsPerBoard; number++ {
+			ports = append(ports, fmt.Sprintf("X%d.%d", board, number))
+		}
+		for number := 1; number <= shx.OutputsPerBoard; number++ {
+			ports = append(ports, fmt.Sprintf("Y%d.%d", board, number))
+		}
+	}
+	if got := find(`  - port: list\((.*)\)\?`); got != strings.Join(ports, "|") {
+		t.Errorf("got ports %s, want %v", got, ports)
 	}
 	defaults := serial.Config{
 		BaudRate: find(`baud_rate: "(.*)"`), Parity: find(`parity: (\w+)`), StopBits: find(`stop_bits: "(.*)"`),

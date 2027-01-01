@@ -1,30 +1,52 @@
 # MQTT and Home Assistant
 
-How the app finds the MQTT broker, publishes the SHX to Home Assistant, and
-handles reconnects and stops. Back to [index.md](index.md).
+How the app talks to the Supervisor (app options and MQTT broker lookup),
+publishes the SHX to Home Assistant, and handles reconnects and stops. Back to
+[index.md](index.md).
 
-## Broker lookup
+## Supervisor API
 
 Implemented in
-[`shx-mqtt/internal/homeassistant/broker.go`](../shx-mqtt/internal/homeassistant/broker.go):
+[`shx-mqtt/internal/homeassistant/supervisor.go`](../shx-mqtt/internal/homeassistant/supervisor.go)
+(transport and app options),
+[`shx-mqtt/internal/homeassistant/broker.go`](../shx-mqtt/internal/homeassistant/broker.go)
+(broker lookup), and
+[`shx-mqtt/cmd/shx-mqtt/labels.go`](../shx-mqtt/cmd/shx-mqtt/labels.go)
+(merging `labels`):
 
-- In each [attempt](recovery.md), the app requests `GET /services/mqtt` (10 s
-  timeout) from the Supervisor to get the broker host, port, TLS flag (`ssl`),
-  username, and password.
-- If `SUPERVISOR_SOCKET` is set and that file exists (the Supervisor sets it to
-  `/run/supervisor/api/supervisor.sock`), the app sends the request over that
-  Unix socket without a token, because each app has its own socket that
-  identifies it. If the request over the socket fails, the attempt fails without
-  trying TCP, and the app tries again after a delay. Each attempt checks again
-  whether the socket file exists.
-- Otherwise, the app calls `http://supervisor/services/mqtt` over TCP with
-  `Authorization: Bearer $SUPERVISOR_TOKEN`, so older Supervisor versions keep
-  working.
-- `shx-mqtt/config.yaml` declares `mqtt:need` so the Supervisor provides this
-  service, and sets `supervisor_api_tcp: false`. From Supervisor 2026.11.1 on
-  (the first version with app sockets), the Supervisor then gives the app no
-  token, so it can only use the socket; older versions ignore the option and
-  still provide a token for TCP.
+- **Transport (10 s timeout per request):**
+  - If `SUPERVISOR_SOCKET` is set and that file exists (the Supervisor sets it
+    to `/run/supervisor/api/supervisor.sock`), the app sends requests over that
+    Unix socket without a token, because each app has its own socket that
+    identifies it. If a request over the socket fails, it does not try TCP.
+    Each request checks again whether the socket file exists.
+  - Otherwise, the app calls `http://supervisor` over TCP with
+    `Authorization: Bearer $SUPERVISOR_TOKEN`, so older Supervisor versions keep
+    working.
+  - `shx-mqtt/config.yaml` sets `supervisor_api_tcp: false`. From Supervisor
+    2026.11.1 on (the first version with app sockets), the Supervisor then gives
+    the app no token, so it can only use the socket; older versions ignore the
+    option and still provide a token for TCP.
+- **App options (`labels`):**
+  - In each [attempt](recovery.md), the app requests `GET /addons/self/info` to
+    read the stored options (`data.options`, with `!secret` references
+    unresolved; `/data/options.json` is only the snapshot from app start).
+  - It merges only `labels` with the ports that have a name in the SHX, keeping
+    all other options unchanged, and sends `POST /addons/self/options` with
+    `{"options": ...}` only when `labels` changed.
+  - Both endpoints work for every app without `hassio_api`, because the
+    Supervisor (`api/middleware/security.py`) bypasses role checks for
+    `/addons/self/(?!security|update)[^/]+`.
+  - See [recovery.md](recovery.md) for what happens when this update fails. If
+    the user saves options between `GET` and `POST`, the `POST` overwrites that
+    save.
+- **Broker lookup:**
+  - In each [attempt](recovery.md), the app requests `GET /services/mqtt` from
+    the Supervisor to get the broker host, port, TLS flag (`ssl`), username,
+    and password. `shx-mqtt/config.yaml` declares `mqtt:need` so the Supervisor
+    provides this service.
+  - A failure ends the attempt, and the app tries again after a delay (see
+    [recovery.md](recovery.md)).
 
 ## Topics and payloads
 

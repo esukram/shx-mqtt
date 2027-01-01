@@ -9,9 +9,18 @@ Implemented in `run` and `connect` in
 ## Attempts
 
 - An attempt opens the serial port, checks the firmware, reads the main screen,
-  the ports and the names, looks up the broker, connects to it, and polls until
+  the ports and the names, updates `labels` in the Supervisor (see
+  [mqtt.md](mqtt.md)), looks up the broker, connects to it, and polls until
   something fails. Nothing is kept from the attempt before, because the SHX can
-  come back with other settings. Only the app options are read once.
+  come back with other settings. The app reads the options it uses
+  (`/data/options.json`) only once at startup.
+- Updating `labels` does not end the attempt when it fails: the app logs a
+  warning and continues, because only the configuration page needs the detected
+  names. If the update fails, the app tries it again only at its next start or
+  in a later attempt (when it connects to the SHX again), not when only the
+  MQTT connection comes back. For the same reason, the app can also overwrite
+  `shx_name` when a new attempt connects to the SHX after an outage, not only
+  at app start.
 - The end of an attempt closes the serial port and the broker connection. The
   broker then publishes `offline` (see [mqtt.md](mqtt.md)).
 - The number of attempts is not limited. The delay before the next one is `1 s`

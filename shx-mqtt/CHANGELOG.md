@@ -7,7 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Automatically lists every supported port that has a name in the SHX in the `labels` option after connecting to the controller, with its controller name in a new `shx_name` field (the controller does not send its built-in names, so those entries show only the port). The app keeps `shx_name` current and never changes `name`. Reload the configuration page after the first connection to see the list.
 - Custom AppArmor profile instead of Docker's default: the app can no longer write files (including its options file) or start other programs. Home Assistant's security rating for the app goes from 7 to 8 after the app is installed or updated. You do not need to change anything, and the options, MQTT topics, and entities stay the same.
+
+### Changed
+
+- In `labels`, `port` is now a dropdown of all ports (searchable from Home Assistant 2027.1) instead of a text field, and `name` is optional so you can leave it empty to keep the SHX name. Existing installations need no change, and entity names, unique IDs, and MQTT topics stay the same. If you go back to an older version of the app without restoring a backup, stop the app and remove all `labels` entries that have no `port` or no `name` first.
 
 ## 0.5.0
 
