@@ -15,9 +15,9 @@
 - On startup, it opens the serial port, checks that the firmware is 1.30, reads
   the main screen and the inputs and outputs of the base board (and of the
   second board if there is one), updates `labels` with the ports that have a
-  name in the SHX, and connects to the MQTT broker. Then, every 30 seconds (see
-  [`poll_interval`](#poll_interval)), it checks the firmware version again and
-  reads the port values.
+  name in the SHX, and connects to the MQTT broker. Then, every 30 seconds by
+  default (see [`poll_interval`](#poll_interval)), it checks the firmware version
+  again and reads the port values.
 - Names, and the port list and types are only read on startup and after an
   outage of the SHX; that is also when the app updates `labels`. Restart the
   app for changes on the SHX to take effect at once. Changed options, such as

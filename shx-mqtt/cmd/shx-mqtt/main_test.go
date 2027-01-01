@@ -1028,10 +1028,8 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 	if got := find(`poll_interval: "(.*)"`); got != "30" {
 		t.Errorf("got default poll interval %s, want 30", got)
 	}
-	for value := range strings.SplitSeq(find(`poll_interval: list\((.*)\)`), "|") {
-		if _, ok := pollIntervals[value]; !ok {
-			t.Errorf("poll interval %s is not supported", value)
-		}
+	if got := find(`poll_interval: list\((.*)\)`); got != "15|30" { // see TestAppUsesPollInterval
+		t.Errorf("got poll intervals %s, want 15|30", got)
 	}
 	defaults := serial.Config{
 		BaudRate: find(`baud_rate: "(.*)"`), Parity: find(`parity: (\w+)`), StopBits: find(`stop_bits: "(.*)"`),
