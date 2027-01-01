@@ -219,14 +219,16 @@ const stablePolls = 3
 // poll checks the firmware and then reads the ports at each tick, until one of
 // them fails or ctx is done. States has room for one state: a new one replaces
 // one that is not published yet, so that a slow broker does not delay the reads.
-// It calls stable once, after stablePolls.
-func poll(ctx context.Context, client *shx.Client, ports []port, ticks <-chan time.Time, states chan homeassistant.State, stable func()) error {
+// It calls stable once, after stablePolls, and logs only the duration of the
+// first poll.
+func poll(ctx context.Context, log *slog.Logger, client *shx.Client, ports []port, ticks <-chan time.Time, states chan homeassistant.State, stable func()) error {
 	for polls := 1; ; polls++ {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticks:
 		}
+		start := time.Now()
 		if err := client.CheckFirmware(); err != nil {
 			return err
 		}
@@ -237,6 +239,9 @@ func poll(ctx context.Context, client *shx.Client, ports []port, ticks <-chan ti
 				return err
 			}
 			maps.Copy(state, values)
+		}
+		if polls == 1 {
+			log.Info("finished the first poll", "duration", time.Since(start).Round(time.Millisecond))
 		}
 		select {
 		case <-states:

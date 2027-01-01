@@ -11,6 +11,9 @@ configuration:
   stop_bits:
     name: Stop bits
     description: Number of serial stop bits. Leave at 1 unless the controller is configured differently.
+  poll_interval:
+    name: Poll interval (seconds)
+    description: How often the app reads the inputs and outputs. 15 shows changes sooner, but sends twice as many requests to the SHX as 30.
   labels:
     name: Labels
     description: Custom names for inputs and outputs. After connecting, the app adds every supported port that has a name in the SHX. You can also add a port that has no name in the SHX.

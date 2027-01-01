@@ -15,8 +15,9 @@
 - On startup, it opens the serial port, checks that the firmware is 1.30, reads
   the main screen and the inputs and outputs of the base board (and of the
   second board if there is one), updates `labels` with the ports that have a
-  name in the SHX, and connects to the MQTT broker. Then, every 30 seconds, it
-  checks the firmware version again and reads the port values.
+  name in the SHX, and connects to the MQTT broker. Then, every 30 seconds by
+  default (see [`poll_interval`](#poll_interval)), it checks the firmware version
+  again and reads the port values.
 - Names, and the port list and types are only read on startup and after an
   outage of the SHX; that is also when the app updates `labels`. Restart the
   app for changes on the SHX to take effect at once. Changed options, such as
@@ -107,6 +108,18 @@ support a value, the app also tries again, and the log says that the driver did
 not apply it.
 Existing installations need no change because Home Assistant fills in the
 defaults.
+
+### `poll_interval`
+
+Time in seconds between two reads of the port values: `15` or `30` (default).
+With `15`, changes show up sooner, for example when a pump starts. But the app
+then sends twice as many requests to the SHX, and values that change all the
+time add more entries to the Home Assistant history. The long-term effect of
+more requests on the SHX is not known. If it behaves differently with `15`, go
+back to `30`.
+
+The app log shows the interval at startup, and after each connection to the SHX
+how long the first poll took (`finished the first poll`).
 
 ### `labels`
 

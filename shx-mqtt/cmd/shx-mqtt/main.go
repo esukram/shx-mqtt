@@ -24,9 +24,10 @@ const optionsPath = "/data/options.json"
 // supervisorURL is the address of the Supervisor API inside an app.
 const supervisorURL = "http://supervisor"
 
-// pollInterval is the time between two reads of all ports. A read of all ports
-// of two boards takes about 6 seconds.
-const pollInterval = 30 * time.Second
+// pollIntervals are the values of the option "poll_interval", the time between
+// two reads of all ports. They must be longer than a read of all ports and than
+// the broker connection may take (see stablePolls).
+var pollIntervals = map[string]time.Duration{"15": 15 * time.Second, "30": 30 * time.Second}
 
 // The delay before the next attempt after a failure. It doubles each time.
 const (
@@ -42,7 +43,7 @@ func main() {
 	defer stop()
 
 	slog.Info("starting shx-mqtt", "version", version)
-	if err := run(ctx, slog.Default(), optionsPath, supervisorURL, time.Tick(pollInterval), time.After); err != nil {
+	if err := run(ctx, slog.Default(), optionsPath, supervisorURL, time.Tick, time.After); err != nil {
 		slog.Error("shx-mqtt failed", "error", err)
 		os.Exit(1)
 	}
@@ -50,14 +51,21 @@ func main() {
 }
 
 // run publishes the ports of the controller until ctx is done. It reads them at
-// the start and at each tick. After a failure, it waits with after and starts
-// again from the beginning. It fails only if another attempt cannot help or is
-// not safe: the options are invalid or the firmware is not supported.
-func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL string, ticks <-chan time.Time, after func(time.Duration) <-chan time.Time) error {
+// the start and then at each tick of the poll interval. After a failure, it waits
+// with after and starts again from the beginning. It fails only if another attempt
+// cannot help or is not safe: the options are invalid or the firmware is not
+// supported.
+func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL string, tick, after func(time.Duration) <-chan time.Time) error {
 	opts, err := readOptions(optionsPath)
 	if err != nil {
 		return err
 	}
+	interval, ok := pollIntervals[opts.PollInterval]
+	if !ok {
+		return fmt.Errorf("poll interval %q is not supported", opts.PollInterval)
+	}
+	log.Info("read the options", "poll_interval", interval)
+	ticks := tick(interval)
 	delay := minDelay
 	stable := func() {
 		if delay > minDelay {
@@ -136,7 +144,7 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	states <- state
 	// A failed poll ends the connection to the broker, so that the values become
 	// unavailable.
-	polling.Go(func() { stop(poll(ctx, client, ports, ticks, states, stable)) })
+	polling.Go(func() { stop(poll(ctx, log, client, ports, ticks, states, stable)) })
 	err = homeassistant.Publish(ctx, log, broker, system, states)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
@@ -146,11 +154,12 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 
 // options are the app options in config.yaml, which also defines the defaults.
 type options struct {
-	Device   string  `json:"device"`
-	BaudRate string  `json:"baud_rate"`
-	Parity   string  `json:"parity"`
-	StopBits string  `json:"stop_bits"`
-	Labels   []label `json:"labels"`
+	Device       string  `json:"device"`
+	BaudRate     string  `json:"baud_rate"`
+	Parity       string  `json:"parity"`
+	StopBits     string  `json:"stop_bits"`
+	PollInterval string  `json:"poll_interval"` // in seconds
+	Labels       []label `json:"labels"`
 }
 
 // labels returns the names of ports that the user has set.

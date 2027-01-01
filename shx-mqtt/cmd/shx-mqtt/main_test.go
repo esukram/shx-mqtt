@@ -43,7 +43,7 @@ func writeOptions(t *testing.T, content string) (path string) {
 
 func serialOptions(t *testing.T, device string) (path string) {
 	t.Helper()
-	return writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1"}`, device))
+	return writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30"}`, device))
 }
 
 // bootNoise is not a reply. The real controller also sends other data while it
@@ -312,8 +312,8 @@ func (p *serialPort) unplug(t *testing.T) {
 	_ = p.device.Close()
 }
 
-// app is a running app with a simulated controller. Its log has no times, and
-// PORT as the device.
+// app is a running app with a simulated controller. Its log has no times,
+// PORT as the device, and DURATION as each duration.
 type app struct {
 	port   *serialPort
 	log    *logBuffer
@@ -346,6 +346,8 @@ func startAppOn(t *testing.T, port *serialPort, supervisorURL, labels string) ap
 				return slog.Attr{}
 			case "device":
 				return slog.String("device", "PORT")
+			case "duration":
+				return slog.String("duration", "DURATION")
 			}
 			return a
 		},
@@ -359,8 +361,9 @@ func startAppOn(t *testing.T, port *serialPort, supervisorURL, labels string) ap
 		return retry
 	}
 	options := writeOptions(t, fmt.Sprintf(
-		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "labels": %s}`, port.path, labels))
-	go func() { done <- run(ctx, slog.New(handler), options, supervisorURL, poll, after) }()
+		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "labels": %s}`, port.path, labels))
+	tick := func(time.Duration) <-chan time.Time { return poll }
+	go func() { done <- run(ctx, slog.New(handler), options, supervisorURL, tick, after) }()
 	return app{port: port, log: log, poll: poll, delays: delays, retry: retry, done: done, stop: func() error {
 		cancel()
 		select {
@@ -468,7 +471,8 @@ func TestAppPublishesPorts(t *testing.T) {
 	if err := app.stop(); err != nil {
 		t.Error(err)
 	}
-	want := `level=INFO msg="opening the serial port" device=PORT baud_rate=57600 parity=none stop_bits=1
+	want := `level=INFO msg="read the options" poll_interval=30s
+level=INFO msg="opening the serial port" device=PORT baud_rate=57600 parity=none stop_bits=1
 level=INFO msg="connected to the SHX" firmware=1.30
 level=INFO msg="main screen" line1="SOLARier VULCANO SHX" line2="< System  Example  >"
 level=WARN msg="skipping an input of an unknown type" port=X0.8 type=99
@@ -490,6 +494,7 @@ level=INFO msg="port without a name" port=Y1.7 kind=on/off value=false
 level=INFO msg="found the ports" entities=11
 level=INFO msg="updated the labels in the app options"
 level=INFO msg="published to Home Assistant"
+level=INFO msg="finished the first poll" duration=DURATION
 `
 	if log := app.log.String(); log != want {
 		t.Errorf("got log:\n%s\nwant:\n%s", log, want)
@@ -780,9 +785,10 @@ func expectOtherFirmware(t *testing.T, app app) {
 
 func TestAppFailsOnInvalidOptions(t *testing.T) {
 	for name, options := range map[string]string{
-		"not JSON":  `{`,
-		"no device": `{"device": null}`,
-		"baud rate": `{"device": "/missing", "baud_rate": "1", "parity": "none", "stop_bits": "1"}`,
+		"not JSON":      `{`,
+		"no device":     `{"device": null}`,
+		"baud rate":     `{"device": "/missing", "baud_rate": "1", "parity": "none", "stop_bits": "1", "poll_interval": "30"}`,
+		"poll interval": `{"device": "/missing", "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "10"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			after := func(time.Duration) <-chan time.Time {
@@ -791,7 +797,7 @@ func TestAppFailsOnInvalidOptions(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := run(ctx, slog.New(slog.DiscardHandler), writeOptions(t, options), "unused", nil, after); err == nil {
+			if err := run(ctx, slog.New(slog.DiscardHandler), writeOptions(t, options), "unused", time.Tick, after); err == nil {
 				t.Error("no error")
 			}
 		})
@@ -802,7 +808,7 @@ func TestAppFailsOnInvalidOptions(t *testing.T) {
 // error from the system call. A pseudo terminal does the same with a parity.
 func TestAppTriesAgainWhenDriverIgnoresOptions(t *testing.T) {
 	path, _ := serialtest.NewPort(t)
-	options := writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "even", "stop_bits": "1"}`, path))
+	options := writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "even", "stop_bits": "1", "poll_interval": "30"}`, path))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	log := new(logBuffer)
@@ -810,7 +816,7 @@ func TestAppTriesAgainWhenDriverIgnoresOptions(t *testing.T) {
 		cancel()
 		return nil
 	}
-	if err := run(ctx, slog.New(slog.NewTextHandler(log, nil)), options, "unused", nil, after); err != nil {
+	if err := run(ctx, slog.New(slog.NewTextHandler(log, nil)), options, "unused", time.Tick, after); err != nil {
 		t.Errorf("the app ended: %v", err)
 	}
 	if want := "did not apply the baud rate, parity or stop bits"; !strings.Contains(log.String(), want) {
@@ -965,7 +971,7 @@ func TestAppStopsDuringRead(t *testing.T) {
 		n, _ := io.ReadFull(device, request) // ends when the app closes the port
 		more <- n
 	}()
-	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused", nil, time.After); err != nil {
+	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused", time.Tick, time.After); err != nil {
 		t.Errorf("got %v, want no error", err)
 	}
 	if n := <-more; n > 0 {
@@ -1002,6 +1008,24 @@ func TestAppUsesSerialOptions(t *testing.T) {
 	}
 }
 
+func TestAppUsesPollInterval(t *testing.T) {
+	for option, want := range map[string]time.Duration{"15": 15 * time.Second, "30": 30 * time.Second} {
+		ctx, cancel := context.WithCancel(t.Context())
+		var got time.Duration
+		tick := func(d time.Duration) <-chan time.Time {
+			got = d
+			cancel()
+			return nil
+		}
+		options := writeOptions(t, fmt.Sprintf(
+			`{"device": "/missing", "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": %q}`, option))
+		if err := run(ctx, slog.New(slog.DiscardHandler), options, "unused", tick, time.After); err != nil || got != want {
+			t.Errorf("%s: got %v, %v, want %v", option, got, err, want)
+		}
+		cancel()
+	}
+}
+
 // Home Assistant offers the values in config.yaml, so the app must accept them all.
 func TestAppSupportsAllValuesInConfig(t *testing.T) {
 	config, err := os.ReadFile("../../config.yaml")
@@ -1026,6 +1050,12 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 	}
 	if got := find(`  - port: list\((.*)\)\?`); got != strings.Join(ports, "|") {
 		t.Errorf("got ports %s, want %v", got, ports)
+	}
+	if got := find(`poll_interval: "(.*)"`); got != "30" {
+		t.Errorf("got default poll interval %s, want 30", got)
+	}
+	if got := find(`poll_interval: list\((.*)\)`); got != "15|30" { // see TestAppUsesPollInterval
+		t.Errorf("got poll intervals %s, want 15|30", got)
 	}
 	defaults := serial.Config{
 		BaudRate: find(`baud_rate: "(.*)"`), Parity: find(`parity: (\w+)`), StopBits: find(`stop_bits: "(.*)"`),
