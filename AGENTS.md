@@ -3,6 +3,7 @@
 ## Repository layout
 
 - `shx-mqtt/` — Home Assistant app folder and container build context, including the Go module (`go.mod`, `cmd/shx-mqtt/`, `Dockerfile`, `config.yaml`, `translations/`, `.golangci.yaml`).
+- `docs/` — developer documentation, starting at `docs/index.md`.
 - `scripts/` — lint, format, and test scripts shared between local development and CI (`.github/workflows/ci.yaml`).
 - `repository.yaml` — Home Assistant app repository metadata.
 
@@ -32,3 +33,15 @@ Run `scripts/lint.sh` and `scripts/test.sh` before committing or opening a PR.
 
 - `scripts/tools.sh` is the single source of truth for tool versions. Do not duplicate tool versions in `.github/workflows/ci.yaml` or rely on host-installed Go/linters.
 - `.github/renovate.json` has custom regex managers for `*_IMAGE=` and `APP_LINTER_SOURCE=` in `scripts/tools.sh`, so preserve their naming/format when editing `scripts/tools.sh`.
+
+## Documentation
+
+- `docs/` is for developers and agents. Start at `docs/index.md` and open only the topic files the task needs.
+- Keep one file per domain and each fact in exactly one file; link from other files instead of repeating it. List the topic files only in `docs/index.md`, not here (`docs/safety.md` below is the only exception).
+- Add a row to the table in `docs/index.md` (what is in it and when to read it) whenever you add a topic file. Keep `docs/index.md` free of details.
+- Update the matching topic file in the same PR when changing serial settings, telegrams, records, or read behavior.
+- Keep user documentation in `shx-mqtt/DOCS.md`, because Home Assistant shows it in the app.
+
+## Controller safety
+
+- Never send a new telegram to a real controller without the owner's approval; some reads corrupt controller RAM. See `docs/safety.md`.

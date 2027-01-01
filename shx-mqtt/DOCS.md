@@ -2,13 +2,42 @@
 
 ## Requirements
 
-- An SHX controller, connected to the Home Assistant machine through its RS232
-  port, for example with a USB adapter.
+- An SHX controller with firmware 1.30, connected to the Home Assistant machine
+  through its RS232 port, for example with a USB adapter.
+- No other program may use the serial port while the app runs.
 - An MQTT broker app such as Mosquitto, and the MQTT integration. The app gets
   the broker credentials from Home Assistant; there is nothing to configure.
+
+## Behavior
+
+- The app only reads from the controller and never changes any settings.
+- On startup, it opens the serial port, logs the device and serial settings,
+  verifies that the firmware is 1.30, and writes the firmware version and the
+  two lines of the main screen to its log.
+- If the controller does not answer (or runs another firmware version), the app
+  stops with an error. Make sure the controller is switched on before starting
+  the app.
 
 ## Options
 
 ### `device`
 
 The serial port that the SHX is connected to.
+
+### `baud_rate`
+
+Serial baud rate: `9600`, `19200`, `38400`, `57600` (default), or `115200`.
+
+### `parity`
+
+Serial parity: `none` (default), `even`, or `odd`.
+
+### `stop_bits`
+
+Number of serial stop bits: `1` (default) or `2`.
+
+The defaults (`57600`, `none`, `1`) match the SHX as documented by the vendor
+(57600 8N1). Change them only if your controller is set up differently; with
+wrong values the controller does not answer and the app stops with an error.
+Existing installations need no change because Home Assistant fills in the
+defaults.

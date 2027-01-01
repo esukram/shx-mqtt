@@ -3,8 +3,9 @@
 A Home Assistant app (formerly "add-on") that connects a SOLARier SHX heating
 controller to Home Assistant through MQTT.
 
-> **Status:** project scaffold. The app starts and stops, but does not talk to
-> the controller or the MQTT broker yet.
+> **Status:** early development. On startup, the app reads the firmware version
+> and the two main screen lines from the controller and writes them to its log.
+> It does not talk to the MQTT broker yet.
 
 ## Installation
 
@@ -16,7 +17,9 @@ Then install **SHX MQTT** from the app store. See the
 ## Development
 
 The app, including its Go module, lives in [`shx-mqtt/`](shx-mqtt), because
-Home Assistant uses that folder as the container build context.
+Home Assistant uses that folder as the container build context. See
+[docs/index.md](docs/index.md) for the RS232 protocol and the safety rules for
+talking to the controller.
 
 The scripts need only [Podman](https://podman.io). They run the tools in
 containers with fixed versions, and CI runs the same scripts.
@@ -27,6 +30,22 @@ scripts/lint.sh    # check the Go code, the Dockerfile, the app configuration an
 scripts/test.sh    # run the Go tests
 podman build -t shx-mqtt shx-mqtt
 ```
+
+### Tests
+
+`scripts/test.sh` runs all tests. No test needs a real controller.
+
+- **Unit:** telegram matching, checksums, text decoding
+  ([`shx-mqtt/internal/shx/request_test.go`](shx-mqtt/internal/shx/request_test.go)),
+  and app options parsing
+  ([`shx-mqtt/cmd/shx-mqtt/main_test.go`](shx-mqtt/cmd/shx-mqtt/main_test.go)).
+- **Component:** the SHX client with a simulated controller
+  ([`shx-mqtt/internal/shx/client_test.go`](shx-mqtt/internal/shx/client_test.go)),
+  and serial port handling with a pseudo terminal
+  ([`shx-mqtt/internal/serial/serial_test.go`](shx-mqtt/internal/serial/serial_test.go)).
+- **Integration:** the whole app connected through a pseudo terminal to the
+  simulated controller
+  ([`shx-mqtt/cmd/shx-mqtt/main_test.go`](shx-mqtt/cmd/shx-mqtt/main_test.go)).
 
 ## Release
 
