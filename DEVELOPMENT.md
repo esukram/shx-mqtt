@@ -47,3 +47,5 @@ The versions follow [Semantic Versioning](https://semver.org). The
 
 The release workflow then creates the GitHub release with the notes from the
 changelog.
+Versions with a suffix such as `-rc.1` are marked as a prerelease on GitHub, but
+Home Assistant still offers them to all users like any other version.
