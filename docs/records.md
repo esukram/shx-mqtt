@@ -1,13 +1,16 @@
 # Records
 
 The SHX records the client can read, their request and reply layouts, text
-encoding, and sensitive fields. Back to [index.md](index.md).
+encoding, and sensitive fields. [modules.md](modules.md) describes the records
+that the app does not read. Back to [index.md](index.md).
 
 Single hexadecimal values use a `0x` prefix (record types also list the decimal
 number); complete telegrams are written as plain hexadecimal bytes. See
 [telegrams.md](telegrams.md) for framing and [safety.md](safety.md) before
 adding a record. Offsets below are 0-based within the `data` field of the
-reply.
+reply. The layouts come from the vendor description for firmware 1.20. The
+record sizes are the same on firmware 1.30. "Other fields" are not used by the
+app, and their values are not verified unless the text says so.
 
 ## Firmware version (`skz = 0x10`, decimal 16)
 
@@ -33,13 +36,33 @@ reply.
 - **Sensitive data:** this record also contains the session code (offset `4`,
   2 bytes) and the controller serial number (offset `156`, 6 bytes). Raw
   received bytes must never be written to logs or included in error messages.
+  See [Data of a real installation](#data-of-a-real-installation) for more.
+- Other fields:
+
+  | Offset | Size | Field |
+  | --- | --- | --- |
+  | `0` | 1 | Display type |
+  | `1` | 1 | Session startup |
+  | `2` | 2 | Session timeout in minutes |
+  | `6` | 2 | Waiting time of the blocking protection in minutes |
+  | `8` | 1 | Automatic daylight saving time |
+  | `9` | 1 | Baud rate for the boot log (code not known) |
+  | `10` | 1 | Baud rate for import and export (code not known) |
+  | `11` | 1 | Baud rate for the modem (code not known) |
+  | `12` | 1 | Modem initialization mode |
+  | `13` | 100 | Modem initialization text |
+  | `113` | 1 | Bus address |
+  | `114` | 1 | Bus mask |
+  | `115` | 1 | Port usage (code not known) |
+  | `162` | 20 | Startup screen line 1 |
+  | `182` | 20 | Startup screen line 2 |
 
 ## Terminals
 
-Each board has 16 inputs (`X`) and 8 outputs (`Y`). Terminal names have the
-form `X<board>.<number>` (something the controller measures) and
-`Y<board>.<number>` (something it switches), where board `0` is the base board
-and board `1` is the second board.
+Terminal names have the form `X<board>.<number>` for an input (something the
+controller measures) and `Y<board>.<number>` for an output (something it
+switches). See [hardware.md](hardware.md#boards-and-terminals) for the numbers of
+the boards and their terminals.
 
 The `vsi` field carries the 0-based record index:
 
@@ -49,8 +72,8 @@ The `vsi` field carries the 0-based record index:
 
 ## Input (`skz = 0x0A`, decimal 10)
 
-- Example request for `X1.4` (`vsi = 0x0013`, 10 bytes):
-  `7F 7F 00 06 4C 0A 00 13 00 6E`
+- Example request for `X1.14` (`vsi = 0x001D`, 10 bytes):
+  `7F 7F 00 06 4C 0A 00 1D 00 78`
 - Reply: 25 bytes total (`length = 0x0015`, 15 data bytes)
 - Fields used:
   - Offset `1` (1 byte): input type:
@@ -69,13 +92,24 @@ The `vsi` field carries the 0-based record index:
     (full minus `-2.9`, middle `-0.1` to `0.0`, full plus `2.2`, so most likely
     kelvin added to the room setpoint; not documented by the vendor). The value
     moves by a few tenths while the mode switch is turned.
-- The vendor does not document the type codes; they are inferred from 21 inputs
-  of one real system, so treat other codes as unknown.
+- The vendor does not document the type codes; they are inferred
+  from the inputs of one real system, so treat other codes as unknown.
+- Other fields:
+
+  | Offset | Size | Field |
+  | --- | --- | --- |
+  | `0` | 1 | Operating mode (`0` on all inputs we saw) |
+  | `3` | 1 | Unit |
+  | `4` | 2 | Damping (scale not known) |
+  | `6` | 1 | Manual position of the mode switch (only for room dials) |
+  | `7` | 2 | Manual value in tenths (not for room dials) |
+  | `9` | 2 | Sensor offset, signed, in tenths. The value at offset `13` already includes it (verified). |
+  | `11` | 1 | Always `0` |
 
 ## Output (`skz = 0x09`, decimal 9)
 
-- Example request for `Y1.8` (`vsi = 0x0013`, 10 bytes):
-  `7F 7F 00 06 4C 09 00 13 00 6D`
+- Example request for `Y1.5` (`vsi = 0x0010`, 10 bytes):
+  `7F 7F 00 06 4C 09 00 10 00 6A`
 - Reply: 31 bytes total (`length = 0x001B`, 21 data bytes)
 - Fields used:
   - Offset `2` (1 byte): name ID (see Custom name below).
@@ -86,6 +120,18 @@ The `vsi` field carries the 0-based record index:
     tenths); `0` means off.
 - The record does not say whether the output is a pump, valve, mixer, or
   heater.
+- Other fields:
+
+  | Offset | Size | Field |
+  | --- | --- | --- |
+  | `0` | 1 | Operating mode (`0` on all outputs we saw) |
+  | `1` | 1 | Always `0` |
+  | `5` | 1 | Manual value in percent |
+  | `6` | 2 | Damping (scale not known) |
+  | `8` | 1 | Override condition: operator, see [modules.md](modules.md#conditions) |
+  | `9` | 3 | Override condition: condition ref, see [modules.md](modules.md#references) |
+  | `12` | 1 | Run time of the blocking protection in seconds |
+  | `15` | 6 | Time of the last activity, see [modules.md](modules.md#dates-and-times). Lost at a restart. |
 
 ## Board (`skz = 0x0F`, decimal 15)
 
@@ -96,11 +142,21 @@ The `vsi` field carries the 0-based record index:
   - Offset `0` (1 byte): `1` if the board exists.
 - Only index `1` is read. This is needed because the controller also holds
   records, some with a name, for terminals of missing boards.
+- Other fields:
+
+  | Offset | Size | Field |
+  | --- | --- | --- |
+  | `1` | 1 | Name ID |
+  | `2` | 1 | Board type |
+  | `3` | 1 | Display |
+  | `4` | 1 | Major version (only the base board reported one; the other board reported `0`) |
+  | `5` | 1 | Minor version |
+  | `6` | 1 | State of the CAN bus |
 
 ## Custom name (`skz = 0x15`, decimal 21)
 
-- Example request for index `24` (`vsi = 0x0018`, 10 bytes):
-  `7F 7F 00 06 4C 15 00 18 00 7E`
+- Example request for index `0` (`vsi = 0x0000`, 10 bytes):
+  `7F 7F 00 06 4C 15 00 00 00 66`
 - Reply: 26 bytes total (`length = 0x0016`, 16 data bytes)
 - Fields used:
   - Offset `0` (16 bytes, `0..15`): one text, using the same encoding as the
@@ -109,3 +165,32 @@ The `vsi` field carries the 0-based record index:
   - `0`: no name (unused terminal).
   - `1..100`: names built into the controller, which it does not send.
   - `101..250`: custom name at index `ID - 101`.
+
+## Data of a real installation
+
+This repository is public. Never put data from a real installation into code,
+tests, documentation, issues, or pull requests. A controller holds such data
+here:
+
+| Record | Data |
+| --- | --- |
+| General parameters | Session code, serial number, main screen line 2 (can contain the owner's name), startup screen, modem text |
+| Custom name | Sensor and device names |
+| Info text | Free text entered by the installer |
+| Date and time, system events, hour counters, heat meters, watchers, last activity of an output | When and how much the heating was used |
+| Input, output | Current values, offsets and limits |
+| Time switches | Daily routine of the residents |
+| All control modules | How the heating is built and configured |
+
+The app passes some of this data on. Remove it before you share any of these:
+
+- **Log:** the main screen texts, the first value of ports without a name, and
+  the path of the serial port, which can contain the serial number of the
+  adapter (`/dev/serial/by-id/...`).
+- **App options** and screenshots of them: custom names (`labels`) and the path of
+  the serial port (`device`).
+- **MQTT messages** and Home Assistant: custom names, main screen texts and all
+  values.
+
+Use invented names and values in examples, such as `Example` and
+`< System  Example  >`.

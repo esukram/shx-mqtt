@@ -39,10 +39,11 @@ Run `scripts/lint.sh` and `scripts/test.sh` before committing or opening a PR.
 ## Documentation
 
 - `docs/` is for developers and agents. Start at `docs/index.md` and open only the topic files the task needs.
-- Keep one file per domain and each fact in exactly one file; link from other files instead of repeating it. List the topic files only in `docs/index.md`, not here. The only exception is the controller safety warning (and its link to `docs/safety.md`), which is repeated in `docs/index.md` and below so everybody sees it.
+- Keep one file per domain and each fact in exactly one file; link from other files instead of repeating it. List the topic files only in `docs/index.md`, not here. The only exceptions are the controller safety warning (and its link to `docs/safety.md`), which is repeated in `docs/index.md` and below, and the privacy rule below (and its link to `docs/records.md`), so everybody sees them.
 - Add a row to the table in `docs/index.md` (what is in it and when to read it) whenever you add a topic file. Keep `docs/index.md` free of other details.
 - Update the matching topic file in the same PR when changing serial settings, telegrams, records, or read behavior.
 - Keep user documentation in `shx-mqtt/DOCS.md`, because Home Assistant shows it in the app.
+- This repository is public. Never add data of a real installation, such as names of sensors or devices, screen texts, codes or addresses. See "Data of a real installation" in `docs/records.md`.
 
 ## Controller safety
 
