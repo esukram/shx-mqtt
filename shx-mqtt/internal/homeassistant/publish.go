@@ -2,9 +2,12 @@ package homeassistant
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -74,10 +77,12 @@ type message struct {
 // state again. It fails only if the first connection fails. States must already
 // have the first state.
 //
-// It does not disconnect: the broker then sends the will when the app exits, so
-// that "offline" is always the last status. An "offline" from the app could be
-// overtaken by an "online" that the library sends again after a reconnection.
+// At the end, it closes the connection without an MQTT DISCONNECT, see dial. The
+// broker then sends the will, so that "offline" is always the last status. An
+// "offline" from the app could be overtaken by an "online" that the library
+// sends again after a reconnection.
 func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System, states <-chan State) error {
+	ctx, cancel := context.WithCancel(ctx)
 	// The handler only signals, so that all publishing happens in the loop below.
 	connected := make(chan struct{}, 1)
 	client := mqtt.NewClient(mqtt.NewClientOptions().
@@ -92,6 +97,9 @@ func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System
 		// Otherwise a stop can wait 30 s if the connection breaks at that moment.
 		SetWriteTimeout(2 * time.Second).
 		SetMaxReconnectInterval(maxReconnect).
+		SetCustomOpenConnectionFn(func(url *url.URL, options mqtt.ClientOptions) (net.Conn, error) {
+			return dial(ctx, url, options.ConnectTimeout)
+		}).
 		SetConnectionLostHandler(func(_ mqtt.Client, err error) {
 			log.Warn("lost the connection to the MQTT broker", "error", err)
 		}).
@@ -101,6 +109,9 @@ func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System
 			default:
 			}
 		}))
+
+	defer client.Disconnect(0) // only ends the goroutines, because ctx is done
+	defer cancel()
 
 	if err := wait(ctx, client.Connect()); err != nil {
 		return fmt.Errorf("connect to the MQTT broker: %w", err)
@@ -129,6 +140,44 @@ func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System
 			log.Info(done)
 		}
 	}
+}
+
+// connection is a connection to the broker that exists only until ctx is done.
+type connection struct {
+	net.Conn
+	ctx    context.Context
+	forget func() bool // the connection is closed, so ctx does not need to close it
+}
+
+// dial connects to the broker until ctx is done. Then it closes the connection,
+// and the library cannot open a new one or send anything more. So the library
+// cannot send a DISCONNECT, after which the broker would not send the will, and
+// an old client cannot take the client ID from a new one.
+func dial(ctx context.Context, url *url.URL, timeout time.Duration) (net.Conn, error) {
+	var dialer interface {
+		DialContext(ctx context.Context, network, address string) (net.Conn, error)
+	} = &net.Dialer{Timeout: timeout}
+	if url.Scheme == "ssl" {
+		dialer = &tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}}
+	}
+	conn, err := dialer.DialContext(ctx, "tcp", url.Host)
+	if err != nil {
+		return nil, err
+	}
+	return connection{conn, ctx, context.AfterFunc(ctx, func() { _ = conn.Close() })}, nil
+}
+
+func (c connection) Write(data []byte) (int, error) {
+	// The library can write before AfterFunc has closed the connection.
+	if c.ctx.Err() != nil {
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(data)
+}
+
+func (c connection) Close() error {
+	c.forget()
+	return c.Conn.Close()
 }
 
 func publish(ctx context.Context, client mqtt.Client, messages ...message) error {

@@ -53,5 +53,8 @@ Implemented in
     succeed.
   - An unsupported firmware version (see [safety.md](safety.md) for the
     reason).
+- After one of these errors, or after the last attempt of a read, the connection
+  ends. [recovery.md](recovery.md) describes what follows, and what the
+  controller sees after an incomplete write.
 - When the app is asked to stop during a read, it closes the port, which ends
   the read at once; this is a normal stop and not an error.

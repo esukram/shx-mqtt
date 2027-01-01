@@ -165,11 +165,19 @@ func outputValue(kind homeassistant.Kind, output shx.Output) any {
 	return output.Value
 }
 
+// stablePolls is the number of successful polls after which the connection
+// counts as stable. One tick can already wait when the polling starts, and the
+// next can follow at once. So only the third poll shows that the connection has
+// worked for a poll interval, which is also longer than the broker connection
+// may take.
+const stablePolls = 3
+
 // poll checks the firmware and then reads the ports at each tick, until one of
 // them fails or ctx is done. States has room for one state: a new one replaces
 // one that is not published yet, so that a slow broker does not delay the reads.
-func poll(ctx context.Context, client *shx.Client, ports []port, ticks <-chan time.Time, states chan homeassistant.State) error {
-	for {
+// It calls stable once, after stablePolls.
+func poll(ctx context.Context, client *shx.Client, ports []port, ticks <-chan time.Time, states chan homeassistant.State, stable func()) error {
+	for polls := 1; ; polls++ {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -191,5 +199,8 @@ func poll(ctx context.Context, client *shx.Client, ports []port, ticks <-chan ti
 		default:
 		}
 		states <- state
+		if polls == stablePolls {
+			stable()
+		}
 	}
 }

@@ -161,3 +161,34 @@ func TestVersionString(t *testing.T) {
 		t.Errorf("got %s, want 1.02", got)
 	}
 }
+
+// After an incomplete write, the app opens the port again and reads the firmware
+// version first. If the controller still has the incomplete request, it must not
+// see a request in the combination of both that is not allowed.
+func TestFirmwareRequestIsSafeAfterIncompleteRequest(t *testing.T) {
+	requests := []request{readFirmwareVersion, readGeneralParameters}
+	for recordType := range 256 {
+		for index := range 256 {
+			if r, err := readRecord(byte(recordType), index); err == nil {
+				requests = append(requests, r)
+			}
+		}
+	}
+	allowed := map[string]bool{}
+	for _, r := range requests {
+		allowed[r.telegram] = true
+	}
+	size := len(readFirmwareVersion.telegram)
+	for _, r := range requests {
+		for sent := 1; sent < size; sent++ {
+			received := r.telegram[:sent] + readFirmwareVersion.telegram
+			for start := 0; start+size <= len(received); start++ {
+				telegram := received[start : start+size]
+				valid := strings.HasPrefix(telegram, "\x7f\x7f\x00\x06") && checksum([]byte(telegram[:size-1])) == telegram[size-1]
+				if valid && !allowed[telegram] {
+					t.Errorf("%d bytes of %s: the controller sees % x", sent, r.name, telegram)
+				}
+			}
+		}
+	}
+}

@@ -16,22 +16,26 @@
   the main screen and the inputs and outputs of the base board (and of the
   second board if there is one), and connects to the MQTT broker. Then, every 30
   seconds, it checks the firmware version again and reads the port values.
-- Names, labels, and the port list and types are only read on startup; restart
-  the app for changes to take effect.
-- If the controller does not answer 3 attempts of a read, runs another firmware
-  version (at startup or later, for example after an update), or no MQTT broker
-  is available at startup, the app stops with an error and all entities become
-  **unavailable**.
-- Home Assistant restarts the app after an error only if **Watchdog** is
-  enabled on the app page; it is off by default. Turn **Watchdog** on: without
-  it, the app stays stopped until someone starts it. With it on, Home Assistant
-  tries 5 times and then gives up, so after a longer outage a manual start is
-  still needed.
-- Entities turn **unavailable** if the app stops or loses the broker. Because
-  the app exits when the SHX fails to answer, available entities mean the
-  broker is connected and recent reads succeeded. If the app cannot start again
-  after a power cut, old values can show for up to 2 minutes after each time
-  Home Assistant connects to the broker or reloads MQTT.
+- Names, and the port list and types are only read on startup and after an
+  outage of the SHX; restart the app for changes to take effect at once. Changed
+  options, such as labels, always need a restart.
+- If the SHX does not answer 3 attempts of a read, the serial port is missing or
+  fails, or no MQTT broker is available at startup, all entities become
+  **unavailable** and the app tries again by itself until it works. It waits 1
+  second before the first new attempt, and longer after each further failure, up
+  to 1 minute. The app log shows each failure with its reason and the delay.
+- The app stops with an error if its options are not valid, or if the SHX runs
+  another firmware version (at startup or later, for example after an update).
+  Solve the problem and start the app again.
+- You do not need **Watchdog** on the app page for outages of the SHX, the serial
+  port, or the broker. It is still useful if the app itself crashes: Home
+  Assistant then starts it again. It does not help if the app stops for one of
+  the reasons above, because the app then stops again each time.
+- Entities turn **unavailable** if the app stops or loses the SHX or the broker.
+  So available entities mean the broker is connected and recent reads succeeded.
+  There is one exception: if the SHX does not answer after a power cut, old
+  values can show for up to 2 minutes after each time Home Assistant connects to
+  the broker or reloads MQTT.
 - If the broker connection is lost later, the app reconnects by itself.
 - Because the MQTT messages are retained, the **SHX** device stays in Home
   Assistant after you uninstall the app until you delete it there. When a port
@@ -91,7 +95,10 @@ Number of serial stop bits: `1` (default) or `2`.
 
 The defaults (`57600`, `none`, `1`) match the SHX as documented by the vendor
 (57600 8N1). Change them only if your controller is set up differently; with
-wrong values the controller does not answer and the app stops with an error.
+wrong values the controller does not answer. The app then tries again and again,
+and its log asks you to check these options. If the serial adapter does not
+support a value, the app also tries again, and the log says that the driver did
+not apply it.
 Existing installations need no change because Home Assistant fills in the
 defaults.
 
