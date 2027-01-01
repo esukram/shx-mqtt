@@ -524,7 +524,9 @@ func TestAppRecoversWhenControllerIsSilent(t *testing.T) {
 // fails the test if the app reads anything else.
 func TestAppFailsWhenFirmwareChanges(t *testing.T) {
 	broker := startBroker(t)
-	app := startApp(t, oneOutput(47, []int16{0}, firmware120), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	controller := oneOutput(47, []int16{0}, firmware120)
+	controller.Records[output(0, 1)] = append(controller.Records[output(0, 1)], shxtest.Unexpected)
+	app := startApp(t, controller, startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
 	broker.expect(t, outputMessages...)
 	app.poll <- time.Time{}
 	expectOtherFirmware(t, app)
@@ -563,16 +565,11 @@ func expectOtherFirmware(t *testing.T, app app) {
 
 func TestAppFailsOnInvalidOptions(t *testing.T) {
 	for name, options := range map[string]string{
-		"not JSON":    `{`,
-		"no device":   `{"device": null}`,
-		"baud rate":   `{"device": "/missing", "baud_rate": "1", "parity": "none", "stop_bits": "1"}`,
-		"not applied": ``, // a pseudo terminal does not support parity
+		"not JSON":  `{`,
+		"no device": `{"device": null}`,
+		"baud rate": `{"device": "/missing", "baud_rate": "1", "parity": "none", "stop_bits": "1"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if options == "" {
-				path, _ := serialtest.NewPort(t)
-				options = fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "even", "stop_bits": "1"}`, path)
-			}
 			after := func(time.Duration) <-chan time.Time {
 				t.Error("the app tries again")
 				return time.After(0)
@@ -583,6 +580,26 @@ func TestAppFailsOnInvalidOptions(t *testing.T) {
 				t.Error("no error")
 			}
 		})
+	}
+}
+
+// Some drivers keep the old parameters after a temporary USB error, without an
+// error from the system call. A pseudo terminal does the same with a parity.
+func TestAppTriesAgainWhenDriverIgnoresOptions(t *testing.T) {
+	path, _ := serialtest.NewPort(t)
+	options := writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "even", "stop_bits": "1"}`, path))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	log := new(logBuffer)
+	after := func(time.Duration) <-chan time.Time {
+		cancel()
+		return nil
+	}
+	if err := run(ctx, slog.New(slog.NewTextHandler(log, nil)), options, "unused", nil, after); err != nil {
+		t.Errorf("the app ended: %v", err)
+	}
+	if want := "did not apply the baud rate, parity or stop bits"; !strings.Contains(log.String(), want) {
+		t.Errorf("%q is not in the log:\n%s", want, log)
 	}
 }
 

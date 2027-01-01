@@ -19,8 +19,7 @@ Implemented in `run` and `connect` in
   in one attempt. Fewer are not enough: one tick can already wait when the
   polling starts, and the next can follow at once. An SHX that always fails soon
   after the start would then get an attempt every second.
-- A lost broker connection does not end an attempt: the MQTT library reconnects
-  by itself. Only the first connection of an attempt can fail it.
+- [mqtt.md](mqtt.md) describes which broker failures end an attempt.
 
 ## Temporary and permanent errors
 
@@ -30,7 +29,6 @@ safe:
 | Permanent error | Reason |
 | --- | --- |
 | Invalid app options | They change only with a restart of the app. |
-| The serial driver does not apply the line parameters | The adapter does not support the options, so this is the same as an invalid option. |
 | Unsupported firmware | The reads are not known to be safe (see [safety.md](safety.md)). |
 
 All other errors are temporary. Some of them are not obvious:
@@ -41,6 +39,7 @@ All other errors are temporary. Some of them are not obvious:
 | The broker rejects the credentials | They come from the Supervisor and not from the user. Each attempt asks for them again, and the broker can reject them while its user database is not ready. |
 | The Supervisor knows no broker | The broker app can start later. |
 | The serial port is in use | The other program can end. |
+| The serial driver does not apply the line parameters | The adapter may not support them, but a temporary USB error can look the same: after one, the Linux driver `ch341` keeps the old parameters without reporting an error. The app sends nothing to the SHX in this case. |
 
 ## First telegram after a failure
 

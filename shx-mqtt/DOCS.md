@@ -24,10 +24,9 @@
   **unavailable** and the app tries again by itself until it works. It waits 1
   second before the first new attempt, and longer after each further failure, up
   to 1 minute. The app log shows each failure with its reason and the delay.
-- The app stops with an error if its options are not valid, if the serial port
-  does not support them, or if the SHX runs another firmware version (at startup
-  or later, for example after an update). Solve the problem and start the app
-  again.
+- The app stops with an error if its options are not valid, or if the SHX runs
+  another firmware version (at startup or later, for example after an update).
+  Solve the problem and start the app again.
 - You do not need **Watchdog** on the app page for outages of the SHX, the serial
   port, or the broker. It is still useful if the app itself crashes: Home
   Assistant then starts it again. It does not help if the app stops for one of
@@ -97,7 +96,9 @@ Number of serial stop bits: `1` (default) or `2`.
 The defaults (`57600`, `none`, `1`) match the SHX as documented by the vendor
 (57600 8N1). Change them only if your controller is set up differently; with
 wrong values the controller does not answer. The app then tries again and again,
-and its log asks you to check these options.
+and its log asks you to check these options. If the serial adapter does not
+support a value, the app also tries again, and the log says that the driver did
+not apply it.
 Existing installations need no change because Home Assistant fills in the
 defaults.
 

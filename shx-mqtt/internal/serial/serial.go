@@ -17,7 +17,7 @@ type Config struct {
 	StopBits string // 1 or 2
 }
 
-// ErrUnsupportedConfig means that the port cannot work with the Config.
+// ErrUnsupportedConfig means that a value in the Config is not valid for any port.
 var ErrUnsupportedConfig = errors.New("not supported")
 
 var (
@@ -90,7 +90,8 @@ func configure(fd int, controlFlags uint32) error {
 	}
 	const line = unix.CBAUD | unix.CSIZE | unix.PARENB | unix.PARODD | unix.CSTOPB | unix.CRTSCTS | unix.CREAD | unix.CLOCAL
 	if got.Cflag&line != want.Cflag || got.Iflag != 0 || got.Oflag != 0 || got.Lflag != 0 {
-		return fmt.Errorf("the line parameters are %w by the driver", ErrUnsupportedConfig)
+		// Not ErrUnsupportedConfig: a temporary USB error can also cause this.
+		return errors.New("the driver did not apply the baud rate, parity or stop bits")
 	}
 
 	// Discard what was received before, for example a reply to another program.
