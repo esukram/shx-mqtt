@@ -166,9 +166,11 @@ func outputValue(kind homeassistant.Kind, output shx.Output) any {
 }
 
 // stablePolls is the number of successful polls after which the connection
-// counts as stable. A tick can already wait when the polling starts, so it takes
-// two polls to be sure that the connection has worked for a poll interval.
-const stablePolls = 2
+// counts as stable. One tick can already wait when the polling starts, and the
+// next can follow at once. So only the third poll shows that the connection has
+// worked for a poll interval, which is also longer than the broker connection
+// may take.
+const stablePolls = 3
 
 // poll checks the firmware and then reads the ports at each tick, until one of
 // them fails or ctx is done. States has room for one state: a new one replaces

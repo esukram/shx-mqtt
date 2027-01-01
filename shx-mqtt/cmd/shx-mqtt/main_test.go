@@ -45,6 +45,10 @@ func serialOptions(t *testing.T, device string) (path string) {
 	return writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1"}`, device))
 }
 
+// bootNoise is not a reply. The real controller also sends other data while it
+// boots, but its content is not known.
+const bootNoise = "\x00\x7f\x7f\x7f\x00\x08\x75\x4c\x00\x00\x00ok\xa2"
+
 const firmware120 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x14\x78"
 
 type records = map[shxtest.Record][]string
@@ -488,7 +492,7 @@ func TestAppRecoversWhenControllerIsSilent(t *testing.T) {
 		controller shxtest.Replies
 		want       string
 	}{
-		"before a poll": {oneOutput(47, []int16{0}, "", "", ""), "read firmware version: no valid reply"},
+		"before a poll": {oneOutput(47, []int16{0}, "", bootNoise, bootNoise), "read firmware version: no valid reply"},
 		"during a poll": {lostDuringPoll, "read output record 0: no valid reply"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -503,7 +507,9 @@ func TestAppRecoversWhenControllerIsSilent(t *testing.T) {
 			broker.expect(t, offlineMessage)
 
 			app.port.unplug(t)
-			app.port.plugIn(t, oneOutput(113, []int16{100}))
+			rebooted := oneOutput(113, []int16{100})
+			rebooted.Firmware[0] = bootNoise + rebooted.Firmware[0]
+			app.port.plugIn(t, rebooted)
 			app.retry <- time.Time{}
 			broker.expect(t, renamedMessages...)
 			if err := app.stop(); err != nil {
@@ -632,7 +638,7 @@ func TestAppDelaysRetries(t *testing.T) {
 	for _, test := range []struct {
 		polls int
 		want  time.Duration
-	}{{1, time.Minute}, {2, time.Second}} {
+	}{{2, time.Minute}, {3, time.Second}} {
 		app.port.plugIn(t, oneOutput(47, []int16{0, 100}, slices.Repeat([]string{shxtest.Firmware130}, test.polls)...))
 		app.retry <- time.Time{}
 		broker.expect(t, outputMessages...)
@@ -640,12 +646,12 @@ func TestAppDelaysRetries(t *testing.T) {
 			app.poll <- time.Time{}
 			broker.expect(t, next)
 		}
-		if got, want := strings.Contains(app.log.String(), "stable again"), test.polls == 2; got != want {
-			t.Errorf("after %d polls: recovery in the log: %v, want %v", test.polls, got, want)
-		}
 		app.port.unplug(t)
 		app.poll <- time.Time{}
 		app.expectFailure(t, test.want)
+		if got, want := strings.Contains(app.log.String(), "stable again"), test.polls == 3; got != want {
+			t.Errorf("after %d polls: recovery in the log: %v, want %v", test.polls, got, want)
+		}
 		broker.expect(t, offlineMessage)
 	}
 	if err := app.stop(); err != nil {

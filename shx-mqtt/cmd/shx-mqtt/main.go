@@ -90,8 +90,8 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 }
 
 // connect opens the port and publishes until ctx is done or something fails. It
-// calls stable when the connection has worked for a while. Nothing of it runs or
-// is open any more when it returns.
+// calls stable when the connection has worked for a while. When it returns, the
+// port is closed and the polling has ended.
 func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL string, ticks <-chan time.Time, stable func()) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	var polling sync.WaitGroup

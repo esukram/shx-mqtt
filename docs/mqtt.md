@@ -77,8 +77,9 @@ breaking change.
   `Disconnect` sends one. So the app opens the network connection itself
   (`dial`) and binds it to a context. When the context is done, the connection is
   closed, nothing more can be written to it, and no new one can be opened. Only
-  then the app calls `Disconnect`, which ends the goroutines of the library. So
-  an old client cannot reconnect in the background and take the client ID from
+  then the app calls `Disconnect`, so that the library stops trying to connect.
+  Its goroutines can run a little longer, but without a connection. So an old
+  client cannot reconnect in the background and take the client ID from
   the client of the next attempt.
 - **Known gap:** if the broker dies without sending the last will (power cut) and
   the SHX is not available afterwards, a retained `online` stays on the broker
