@@ -5,9 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-## 0.5.0-rc.1
+## 0.5.0
 
-Released on 2027-01-01. Release candidate to test the MQTT broker lookup over the Supervisor's Unix socket before 0.5.0. If all entities stay **unavailable** after updating, please report it in a GitHub issue with the app log.
+Released on 2027-01-01. The app now looks up the MQTT broker over the Supervisor's Unix socket and is ready for the announced removal of the Supervisor's TCP access.
 
 ### Changed
 
