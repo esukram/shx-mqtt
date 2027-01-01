@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 )
@@ -29,25 +30,37 @@ func (b Broker) url() string {
 	return scheme + "://" + net.JoinHostPort(b.Host, strconv.Itoa(b.Port))
 }
 
-// FindBroker asks the Supervisor at url for the broker. The token is the one
-// that the Supervisor has given to the app.
-func FindBroker(ctx context.Context, url, token string) (Broker, error) {
-	broker, err := findBroker(ctx, url, token)
+// FindBroker asks the Supervisor at url for the broker. It uses the Unix socket
+// if that file exists, or else TCP with the token. The Supervisor has given both
+// to the app, but older versions have no socket, and later ones no token.
+func FindBroker(ctx context.Context, url, token, socket string) (Broker, error) {
+	broker, err := findBroker(ctx, url, token, socket)
 	if err != nil {
 		return Broker{}, fmt.Errorf("find the MQTT broker: %w", err)
 	}
 	return broker, nil
 }
 
-func findBroker(ctx context.Context, url, token string) (Broker, error) {
+func findBroker(ctx context.Context, url, token, socket string) (Broker, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/services/mqtt", nil)
 	if err != nil {
 		return Broker{}, err
 	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	response, err := http.DefaultClient.Do(request)
+	client := http.DefaultClient
+	if _, err := os.Stat(socket); err == nil {
+		// Without the token: each app has its own socket, which identifies it.
+		client = &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return new(net.Dialer).DialContext(ctx, "unix", socket)
+			},
+			DisableKeepAlives: true, // there is only one request
+		}}
+	} else {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return Broker{}, err
 	}

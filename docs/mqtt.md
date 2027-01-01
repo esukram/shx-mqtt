@@ -8,13 +8,22 @@ handles reconnects and stops. Back to [index.md](index.md).
 Implemented in
 [`shx-mqtt/internal/homeassistant/broker.go`](../shx-mqtt/internal/homeassistant/broker.go):
 
-- At startup, the app calls `GET http://supervisor/services/mqtt` with
-  `Authorization: Bearer $SUPERVISOR_TOKEN` (10 s timeout) to get the broker
-  host, port, TLS flag (`ssl`), username, and password.
+- At startup, the app requests `GET /services/mqtt` (10 s timeout) from the
+  Supervisor to get the broker host, port, TLS flag (`ssl`), username, and
+  password.
+- If `SUPERVISOR_SOCKET` is set and that file exists (the Supervisor sets it to
+  `/run/supervisor/api/supervisor.sock`), the app sends the request over that
+  Unix socket without a token, because each app has its own socket that
+  identifies it. If the request over the socket fails, the app stops with an
+  error and does not try TCP.
+- Otherwise, the app calls `http://supervisor/services/mqtt` over TCP with
+  `Authorization: Bearer $SUPERVISOR_TOKEN`, so older Supervisor versions keep
+  working.
 - `shx-mqtt/config.yaml` declares `mqtt:need` so the Supervisor provides this
-  service.
-- The Supervisor has announced that TCP access (`http://supervisor`) will be
-  removed in favour of a Unix socket. The app does not use the Unix socket yet.
+  service. It does not set `supervisor_api_tcp` (Supervisor 2026.12.4 still has
+  TCP on by default). The Supervisor has announced that TCP access will be
+  removed (no date); once TCP is off for an app (`supervisor_api_tcp: false`, or
+  later by default), the app gets no token.
 
 ## Topics and payloads
 

@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- Looks up the MQTT broker from the Home Assistant Supervisor over its Unix socket when available, and still uses TCP on older Supervisor versions; the Supervisor has announced that TCP access will be removed. You do not need to change anything, and the options, MQTT topics, and entities stay the same.
+
 ### Fixed
 
 - When a port is no longer published (for example, when a port without a name in the SHX loses its label or the second board is removed), its old entity now becomes **unknown** instead of keeping its last value.
