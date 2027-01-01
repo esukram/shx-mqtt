@@ -7,8 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The app no longer stops when the SHX does not answer, the serial port is missing or fails, or the MQTT broker is not available at startup. It tries again by itself, with a delay that grows from 1 second to 1 minute, and the app log shows the reason. Meanwhile, all entities are **unavailable**. After the outage, it reads the names and the list of ports again. **Watchdog** is no longer needed for such outages. Invalid options and another firmware than 1.30 still stop the app with an error.
 - Looks up the MQTT broker from the Home Assistant Supervisor over its Unix socket when available, and still uses TCP on older Supervisor versions; the Supervisor has announced that TCP access will be removed. You do not need to change anything, and the options, MQTT topics, and entities stay the same.
+
+## 0.4.0
+
+Released on 2027-01-01. The app now recovers by itself when your SOLARier SHX heating controller, the serial port or the MQTT broker was not available, for example after a power cut.
+
+### Changed
+
+- The app no longer stops when the SHX does not answer, the serial port is missing or fails, or the MQTT broker is not available at startup. It tries again by itself, with a delay that grows from 1 second to 1 minute, and the app log shows the reason. Meanwhile, all entities are **unavailable**. After the outage, it reads the names and the list of ports again. **Watchdog** is no longer needed for such outages. Invalid options and another firmware than 1.30 still stop the app with an error.
 
 ### Fixed
 
