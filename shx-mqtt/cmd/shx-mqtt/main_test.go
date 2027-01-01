@@ -429,11 +429,15 @@ func TestAppPublishesPorts(t *testing.T) {
 		input(0, 1):  {shxtest.Input(temperature, 76, 0, 16), shxtest.Input(temperature, 76, 0, -23)}, // a built-in name
 		input(0, 7):  {shxtest.Input(temperature, 113, 0, 543), shxtest.Input(temperature, 113, 0, 0x7fff)},
 		input(0, 8):  {shxtest.Input(99, 113, 0, 0)},
+		input(0, 9):  {shxtest.Input(temperature, 0, 0, 234)},
+		input(0, 10): {shxtest.Input(99, 0, 0, 234)},
+		input(0, 11): {shxtest.Input(roomDial, 0, 1, -1)},
 		input(0, 16): {shxtest.Input(temperature, 0, 0, 200)}, // only a label
 		input(1, 1):  {shxtest.Input(roomDial, 123, 2, -1), shxtest.Input(roomDial, 123, 3, 22)},
 		input(1, 2):  {shxtest.Input(roomDial, 0, 1, 0), shxtest.Input(roomDial, 0, 4, 0x7fff)}, // 4 does not exist
 		input(1, 4):  {shxtest.Input(onOff, 125, 0, 1000), shxtest.Input(onOff, 125, 0, 0)},
 		output(0, 1): {shxtest.Output(47, 45, 100, 0), shxtest.Output(47, 45, 100, 52)},
+		output(0, 3): {shxtest.Output(0, 45, 100, 52)},
 		output(1, 8): {shxtest.Output(125, 100, 100, 0), shxtest.Output(125, 100, 100, 100)},
 		name(113):    {shxtest.Name("Puffer")},
 		name(123):    {shxtest.Name("Raum")},
@@ -467,6 +471,21 @@ func TestAppPublishesPorts(t *testing.T) {
 level=INFO msg="connected to the SHX" firmware=1.30
 level=INFO msg="main screen" line1="SOLARier VULCANO SHX" line2="< System  Example  >"
 level=WARN msg="skipping an input of an unknown type" port=X0.8 type=99
+level=INFO msg="port without a name" port=X0.9 kind=temperature value=23.4
+level=INFO msg="port without a name" port=X0.11 kind="room dial" value=Day
+level=INFO msg="port without a name" port=Y0.3 kind=percentage value=52
+level=INFO msg="port without a name" port=Y0.4 kind=on/off value=false
+level=INFO msg="port without a name" port=Y0.5 kind=on/off value=false
+level=INFO msg="port without a name" port=Y0.6 kind=on/off value=false
+level=INFO msg="port without a name" port=Y0.7 kind=on/off value=false
+level=INFO msg="port without a name" port=Y0.8 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.1 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.2 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.3 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.4 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.5 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.6 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.7 kind=on/off value=false
 level=INFO msg="found the ports" entities=11
 level=INFO msg="updated the labels in the app options"
 level=INFO msg="published to Home Assistant"
@@ -638,6 +657,37 @@ func TestAppRecoversWhenControllerIsSilent(t *testing.T) {
 			}
 			broker.expect(t, offlineMessage)
 		})
+	}
+}
+
+// The first attempt fails before it has read all ports. The next one logs only the
+// ports that are not in the log yet.
+func TestAppLogsUnnamedPortsOnce(t *testing.T) {
+	broker := startBroker(t)
+	lostDuringStart := system(1, records{
+		input(0, 1): {shxtest.Input(temperature, 0, 0, 200)},
+		input(0, 2): {""},
+	})
+	app := startApp(t, lostDuringStart, startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	app.expectFailure(t, time.Second)
+	app.port.unplug(t)
+	app.port.plugIn(t, system(1, records{
+		input(0, 1): {shxtest.Input(temperature, 0, 0, 210)},
+		input(0, 2): {shxtest.Input(onOff, 0, 0, 1000)},
+	}))
+	app.retry <- time.Time{}
+	app.log.waitFor(t, "published")
+	if err := app.stop(); err != nil {
+		t.Error(err)
+	}
+	var got []string
+	for line := range strings.Lines(app.log.String()) {
+		if input, found := strings.CutPrefix(line, `level=INFO msg="port without a name" port=X`); found {
+			got = append(got, input)
+		}
+	}
+	if want := []string{"0.1 kind=temperature value=20\n", "0.2 kind=on/off value=true\n"}; !slices.Equal(got, want) {
+		t.Errorf("got inputs %q, want %q", got, want)
 	}
 }
 

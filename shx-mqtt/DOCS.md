@@ -135,8 +135,14 @@ it. Changes to `labels` take effect after an app restart.
 - If you delete a detected entry, it comes back without `name` at the next
   start or when the app connects to the SHX again.
 - To include a port that has no name in the SHX, add an entry with `port` and
-  `name`. A label for a port that does not exist, for example on a missing
-  second board, writes a warning to the app log.
+  `name`. To find the port ID, check the app log for `port without a name`: on
+  startup, the app logs every supported unnamed port with its kind and first
+  value (for example `port=X0.9 kind=temperature value=23.4`). Inputs without a
+  valid value (nothing connected) are not listed, while outputs are always
+  listed because the SHX does not tell if something is connected to them.
+  Restart the app to see the list with current values. A label for a port that
+  does not exist, for example on a missing second board, writes a warning to the
+  app log.
 - If updating `labels` fails, for example because the Supervisor refuses the
   update, the app logs a warning and continues. It tries again only at the next
   start or when it connects to the SHX again, not when only the MQTT connection

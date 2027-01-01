@@ -22,6 +22,7 @@ type finder struct {
 	client *shx.Client
 	log    *slog.Logger
 	labels map[string]string // the names that the user has set, by port
+	logged map[string]bool   // the ports without a name that are already in the log
 	named  []label           // the ports that have a name in the controller
 	ports  []port
 	state  homeassistant.State
@@ -29,8 +30,9 @@ type finder struct {
 
 // findPorts reads all inputs and outputs, and returns those that have a name in
 // the controller or a label. Named are only those with a name in the controller.
-func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string) (ports []port, named []label, state homeassistant.State, err error) {
-	f := finder{client: client, log: log, labels: labels, state: homeassistant.State{}}
+// It logs the others, except those in logged, and adds them to it.
+func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string, logged map[string]bool) (ports []port, named []label, state homeassistant.State, err error) {
+	f := finder{client: client, log: log, labels: labels, logged: logged, state: homeassistant.State{}}
 	boards := 1
 	second, err := client.HasSecondBoard()
 	if err != nil {
@@ -65,10 +67,13 @@ func (f *finder) input(board, number int) error {
 	if err != nil {
 		return err
 	}
+	kind, known := inputKinds[input.Type]
 	if input.NameID == 0 && f.labels[id] == "" {
+		if known && input.Value != nil {
+			f.logUnnamed(id, kind, inputValue(kind, input))
+		}
 		return nil
 	}
-	kind, known := inputKinds[input.Type]
 	if !known {
 		f.log.Warn("skipping an input of an unknown type", "port", id, "type", input.Type)
 		return nil
@@ -96,12 +101,13 @@ func (f *finder) output(board, number int) error {
 	if err != nil {
 		return err
 	}
-	if output.NameID == 0 && f.labels[id] == "" {
-		return nil
-	}
 	kind := homeassistant.OnOff
 	if output.Min < output.Max {
 		kind = homeassistant.Percentage
+	}
+	if output.NameID == 0 && f.labels[id] == "" {
+		f.logUnnamed(id, kind, outputValue(kind, output))
+		return nil
 	}
 	name, err := f.name(id, output.NameID)
 	if err != nil {
@@ -112,6 +118,15 @@ func (f *finder) output(board, number int) error {
 		return outputValue(kind, output), err
 	})
 	return nil
+}
+
+// logUnnamed helps the user to find the ports that need a label.
+func (f *finder) logUnnamed(id string, kind homeassistant.Kind, value any) {
+	if f.logged[id] {
+		return
+	}
+	f.logged[id] = true
+	f.log.Info("port without a name", "port", id, "kind", kindNames[kind], "value", value)
 }
 
 func (f *finder) add(entity homeassistant.Entity, value any, read func() (any, error)) {
@@ -148,6 +163,14 @@ var inputKinds = map[shx.InputType]homeassistant.Kind{
 	shx.Switch:      homeassistant.OnOff,
 	shx.Temperature: homeassistant.Temperature,
 	shx.RoomDial:    homeassistant.DialMode,
+}
+
+// kindNames are the kinds of ports in the log.
+var kindNames = map[homeassistant.Kind]string{
+	homeassistant.OnOff:       "on/off",
+	homeassistant.Temperature: "temperature",
+	homeassistant.Percentage:  "percentage",
+	homeassistant.DialMode:    "room dial",
 }
 
 func inputValue(kind homeassistant.Kind, input shx.Input) any {

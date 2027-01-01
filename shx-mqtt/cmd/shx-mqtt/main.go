@@ -65,8 +65,11 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 		}
 		delay = minDelay
 	}
+	// An attempt can fail before it has read all ports. So the next one must log
+	// the rest, but not the same ports again.
+	logged := map[string]bool{}
 	for {
-		err := connect(ctx, log, opts, supervisorURL, ticks, stable)
+		err := connect(ctx, log, opts, supervisorURL, logged, ticks, stable)
 		if ctx.Err() != nil {
 			return nil // stopped, which is not an error
 		}
@@ -90,9 +93,9 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 }
 
 // connect opens the port and publishes until ctx is done or something fails. It
-// calls stable when the connection has worked for a while. When it returns, the
-// port is closed and the polling has ended.
-func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL string, ticks <-chan time.Time, stable func()) error {
+// calls stable when the connection has worked for a while. Logged is for
+// findPorts. When it returns, the port is closed and the polling has ended.
+func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL string, logged map[string]bool, ticks <-chan time.Time, stable func()) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	var polling sync.WaitGroup
 	defer polling.Wait()
@@ -109,7 +112,7 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	if err != nil {
 		return err
 	}
-	ports, named, state, err := findPorts(client, log, opts.labels())
+	ports, named, state, err := findPorts(client, log, opts.labels(), logged)
 	if err != nil {
 		return err
 	}

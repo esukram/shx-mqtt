@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Logs every supported port that has neither a name in the SHX nor a `name` in `labels` (with its port ID, kind, and first value) once per app run, so you can find unnamed ports to label. Inputs without a valid value are skipped, while outputs are always listed; options, MQTT topics, and entities do not change.
+
 ## 0.6.0
 
 Released on 2027-01-01. The `labels` option now lists the ports that have a name in the SHX, and the app runs with its own AppArmor profile, raising its security rating to 8.
