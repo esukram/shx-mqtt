@@ -116,10 +116,10 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	if err != nil {
 		return err
 	}
-	log.Info("found the ports", "entities", len(ports))
 	for _, p := range ports {
-		system.Entities = append(system.Entities, p.Entity)
+		system.Entities = append(system.Entities, p.entities...)
 	}
+	log.Info("found the ports", "entities", len(system.Entities))
 	supervisor := homeassistant.Supervisor{
 		URL: supervisorURL, Token: os.Getenv("SUPERVISOR_TOKEN"), Socket: os.Getenv("SUPERVISOR_SOCKET"),
 	}

@@ -433,8 +433,9 @@ func TestAppPublishesPorts(t *testing.T) {
 		input(0, 10): {shxtest.Input(99, 0, 0, 234)},
 		input(0, 11): {shxtest.Input(roomDial, 0, 1, -1)},
 		input(0, 16): {shxtest.Input(temperature, 0, 0, 200)}, // only a label
-		input(1, 1):  {shxtest.Input(roomDial, 123, 2, -1), shxtest.Input(roomDial, 123, 3, 22)},
-		input(1, 2):  {shxtest.Input(roomDial, 0, 1, 0), shxtest.Input(roomDial, 0, 4, 0x7fff)}, // 4 does not exist
+		// A poll must read a room dial only once for both of its entities.
+		input(1, 1):  {shxtest.Input(roomDial, 123, 2, -1), shxtest.Input(roomDial, 123, 3, 22), shxtest.Unexpected},
+		input(1, 2):  {shxtest.Input(roomDial, 0, 1, 0), shxtest.Input(roomDial, 0, 4, 0x7fff), shxtest.Unexpected}, // 4 does not exist
 		input(1, 4):  {shxtest.Input(onOff, 125, 0, 1000), shxtest.Input(onOff, 125, 0, 0)},
 		output(0, 1): {shxtest.Output(47, 45, 100, 0), shxtest.Output(47, 45, 100, 52)},
 		output(0, 3): {shxtest.Output(0, 45, 100, 52)},
