@@ -98,21 +98,22 @@ type broker struct {
 	*mqtt.Server
 	address  string
 	messages chan string // "<topic> <payload>", in the order of arrival
-	refuse   *refuseHook // refuses new connections while it is set
+	login    *loginHook
 }
 
-type refuseHook struct {
-	mqtt.HookBase
-	atomic.Bool
+// loginHook checks the login, and rejects each one while reject is set.
+type loginHook struct {
+	auth.Hook
+	reject   atomic.Bool
+	rejected atomic.Int32 // number of logins rejected because of reject
 }
 
-func (*refuseHook) Provides(event byte) bool { return event == mqtt.OnConnect }
-
-func (h *refuseHook) OnConnect(*mqtt.Client, packets.Packet) error {
-	if h.Load() {
-		return packets.ErrServerUnavailable
+func (h *loginHook) OnConnectAuthenticate(client *mqtt.Client, packet packets.Packet) bool {
+	if h.reject.Load() {
+		h.rejected.Add(1)
+		return false
 	}
-	return nil
+	return h.Hook.OnConnectAuthenticate(client, packet)
 }
 
 func startBroker(t *testing.T) broker {
@@ -123,13 +124,12 @@ func startBroker(t *testing.T) broker {
 			InlineClient: true, SysTopicResendInterval: 3600, Logger: slog.New(slog.DiscardHandler),
 		}),
 		messages: make(chan string, 100),
-		refuse:   new(refuseHook),
+		login:    new(loginHook),
 	}
 	listener := listeners.NewTCP(listeners.Config{ID: "tcp", Address: "127.0.0.1:0"})
 	rules := &auth.Options{Ledger: &auth.Ledger{Auth: auth.AuthRules{{Username: "app", Password: "secret", Allow: true}}}}
 	for _, err := range []error{
-		b.AddHook(new(auth.Hook), rules),
-		b.AddHook(b.refuse, nil),
+		b.AddHook(b.login, rules),
 		b.AddListener(listener),
 		b.Serve(),
 		b.Subscribe("#", 1, func(_ *mqtt.Client, _ packets.Subscription, p packets.Packet) {
@@ -608,6 +608,32 @@ func TestAppPublishesLastStateAfterReconnect(t *testing.T) {
 	}
 }
 
+// The broker login can change while the app runs. The log must say so once, and
+// not in each attempt.
+func TestAppLogsRejectedReconnect(t *testing.T) {
+	broker := startBroker(t)
+	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	broker.expect(t, outputMessages...)
+	app.log.waitFor(t, "published")
+	broker.login.reject.Store(true)
+	broker.drop(t)
+	for start := time.Now(); broker.login.rejected.Load() < 2; time.Sleep(time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatalf("the app does not try again, log:\n%s", app.log)
+		}
+	}
+	broker.login.reject.Store(false)
+	broker.expectAfterReconnect(t, outputMessages...)
+	if err := app.stop(); err != nil {
+		t.Error(err)
+	}
+	log := app.log.String()
+	const want = `restart the app to load the current one" error="not Authorized"`
+	if strings.Count(log, want) != 1 || strings.Count(log, "cannot reconnect") != 1 || strings.Contains(log, "secret") {
+		t.Errorf("want %s once and no password in the log:\n%s", want, log)
+	}
+}
+
 // oneOutput is a controller with only the port Y0.1, which has the name ID
 // nameID and these values in percent at the reads. Polls are as in system.
 func oneOutput(nameID byte, values []int16, polls ...string) shxtest.Replies {
@@ -872,14 +898,14 @@ func TestAppStaysOfflineWhenBrokerReturns(t *testing.T) {
 	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
 	broker.expect(t, outputMessages...)
 	app.log.waitFor(t, "published")
-	broker.refuse.Store(true)
+	broker.login.reject.Store(true)
 	broker.drop(t)
 	broker.expect(t, offlineMessage)
 	app.log.waitFor(t, "lost the connection to the MQTT broker")
 	app.port.unplug(t)
 	app.poll <- time.Time{}
 	app.expectFailure(t, time.Second)
-	broker.refuse.Store(false)
+	broker.login.reject.Store(false)
 	// The library would connect again after 1 second.
 	select {
 	case got := <-broker.messages:

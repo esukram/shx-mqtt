@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Logs every supported port that has neither a name in the SHX nor a `name` in `labels` (with its port ID, kind, and first value) once per app run, so you can find unnamed ports to label. Inputs without a valid value are skipped, while outputs are always listed; options, MQTT topics, and entities do not change.
 - App icon, shown in the app store, on the app page, and on the update entity.
+- The app log now shows why the app cannot reconnect to the MQTT broker, for example because the broker login has changed. It shows each reason once instead of at every attempt. If the login has changed, restart the app to load the current one.
 
 ## 0.6.0
 

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"regexp"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -103,6 +104,7 @@ func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System
 		SetConnectionLostHandler(func(_ mqtt.Client, err error) {
 			log.Warn("lost the connection to the MQTT broker", "error", err)
 		}).
+		SetConnectionNotificationHandler(logFailedReconnects(ctx, log)).
 		SetOnConnectHandler(func(mqtt.Client) {
 			select {
 			case connected <- struct{}{}:
@@ -138,6 +140,35 @@ func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System
 			log.Warn("could not publish to Home Assistant", "error", err)
 		} else if err == nil && done != "" {
 			log.Info(done)
+		}
+	}
+}
+
+// localAddress is the part of a network error that is different in each attempt,
+// such as "192.0.2.1:54321->" in "read tcp 192.0.2.1:54321->192.0.2.2:1883: ...".
+var localAddress = regexp.MustCompile(`\S+->`)
+
+// logFailedReconnects returns a handler that logs why the library cannot connect
+// again. In each outage, it logs a reason only if it differs from the last one.
+// Publish returns the error of the first connection, so it is not logged here.
+func logFailedReconnects(ctx context.Context, log *slog.Logger) mqtt.ConnectionNotificationHandler {
+	// The library makes one attempt at a time and waits for the handler in it.
+	var reconnecting bool
+	var last string
+	return func(_ mqtt.Client, notification mqtt.ConnectionNotification) {
+		switch n := notification.(type) {
+		case mqtt.ConnectionNotificationConnecting:
+			reconnecting = n.IsReconnect
+			if n.Attempt == 0 {
+				last = ""
+			}
+		case mqtt.ConnectionNotificationFailed:
+			reason := localAddress.ReplaceAllString(n.Reason.Error(), "")
+			if !reconnecting || reason == last || ctx.Err() != nil {
+				return
+			}
+			last = reason
+			log.Warn("cannot reconnect to the MQTT broker, trying again; if its login has changed, restart the app to load the current one", "error", reason)
 		}
 	}
 }

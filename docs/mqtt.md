@@ -121,6 +121,13 @@ breaking change.
   reconnect automatically (backoff capped at `30 s`, instead of the library's
   10-minute default) and publish discovery, the last state, and `online` in that
   order. A fixed client ID (`shx-mqtt`) makes a new connection replace a broken old one.
+- **Failed reconnects:** the library retries with the login from the last broker
+  lookup, so a changed login keeps failing until the next
+  [attempt](recovery.md) or a restart of the app. The app logs a warning with the
+  reason of a failed reconnect, and again in the same outage only when the reason
+  changes. It removes the local address from network errors, because its port is
+  different each time. A failure of the first connection is not logged here,
+  because it ends the attempt.
 - **Limits:** one controller per broker (fixed ID and topics); broker details,
   main screen, names, and the list of ports are read once in each
   [attempt](recovery.md), while port values are read every `30 s`, with one read
