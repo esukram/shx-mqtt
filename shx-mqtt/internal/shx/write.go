@@ -15,7 +15,12 @@ const (
 	Auto Mode = iota // the controller
 	On               // the user: an output runs at its maximum
 	Off              // the user
+
+	UnknownMode Mode = -1 // only as a result
 )
+
+// ErrUnconfirmed means that the controller has not answered a write.
+var ErrUnconfirmed = errors.New("write not confirmed")
 
 // ErrNotSet means that a mode could not be set or confirmed, for example because
 // the controller has refused it. Read the terminal to know its mode. The client
@@ -75,7 +80,7 @@ func (c *Client) setMode(recordType byte, index int, mode Mode) error {
 		return fmt.Errorf("%s: %w: %w", r.name, ErrNotSet, err)
 	}
 	if err != nil {
-		return fmt.Errorf("write %s: %w", r.name, err)
+		return fmt.Errorf("%s: %w: %w", r.name, ErrUnconfirmed, err)
 	}
 	record, err = c.read(r)
 	if err != nil {
@@ -95,6 +100,19 @@ func sameSettings(recordType byte, a, b []byte) bool {
 		size = 13
 	}
 	return bytes.Equal(a[:size], b[:size])
+}
+
+// decodeMode returns the mode of an input that is a switch, or of an output.
+func decodeMode(operatingMode byte, manualValue, on int) Mode {
+	switch {
+	case operatingMode == 0:
+		return Auto
+	case operatingMode == 1 && manualValue == 0:
+		return Off
+	case operatingMode == 1 && manualValue == on:
+		return On
+	}
+	return UnknownMode
 }
 
 // withMode returns a copy of an input or output record with the mode. All other

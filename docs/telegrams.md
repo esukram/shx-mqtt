@@ -104,5 +104,7 @@ Implemented in
 - `ErrNotSet` means that the mode could not be set or confirmed, but the
   connection can still be used (not eligible, different reads, refused, or other
   settings after the write). In the last case, the mode can have changed.
-- All other errors end the connection; a write without an answer is never
-  repeated.
+- `ErrUnconfirmed` means the controller did not answer the write. The client
+  never repeats it, but the app can set the choice again after it has connected
+  again. `ErrUnconfirmed` and all other errors
+  besides `ErrNotSet` end the connection (see [recovery.md](recovery.md)).

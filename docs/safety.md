@@ -76,8 +76,8 @@ to its memory. That is one controller, so it is not a guarantee.
 `Client.SetInput` and `Client.SetOutput` in
 [`shx-mqtt/internal/shx/write.go`](../shx-mqtt/internal/shx/write.go) can set a
 terminal to `Auto`, `On`, or `Off` using operation `0x53` (write record to RAM).
-The app itself does not call these methods yet, so the running app still only
-reads.
+The app calls these methods only for ports listed in the `controls` option
+(default empty, so by default the app only reads).
 
 - **Scope:** only switch inputs (type `0`) and outputs in
   [Allow-listed reads](#allow-listed-reads). Of the settings, only the operating
@@ -85,7 +85,8 @@ reads.
 - **Effect on the controller:** for an input in manual mode, the controller
   applies its own rules using the manual value instead of the real switch. An
   output in manual mode ignores the controller's rules, including those that
-  protect the heating.
+  protect the heating. The manual switches on the board still have priority
+  (see [hardware.md](hardware.md#manual-switches)).
 - **Simulator:** [`shx-mqtt/internal/shx/shxtest/simulator.go`](../shx-mqtt/internal/shx/shxtest/simulator.go)
   enforces its own, separately written rules for writes (`Record.writable`).
 - **Tested on one real controller** (supervised by the owner, before this code
@@ -94,13 +95,13 @@ reads.
   about 5 to 6 s to switch the output. Other settings that were compared did not
   change. **Not tested:** a longer manual mode, and a restart of the controller
   during manual mode (only the vendor says that a restart undoes RAM writes).
-- **Open risk (must be solved before the app uses this):** if a write breaks
+- **Open risk (must be solved before this is released):** if a write breaks
   off, the controller may still wait for the rest, and the next firmware requests
   (up to three, one per second) can complete it to a valid but wrong write of the
   same record (by calculation in about 1 of 265 cases for inputs, 1 of 390 for
   outputs). It is not known how long the controller waits. This must be measured
-  with the owner's approval, and the app must then be silent for longer before its
-  first telegram.
+  with the owner's approval. The `quietTime` of the app (see
+  [recovery.md](recovery.md#first-telegram-after-a-failure)) must be longer.
   `TestFirmwareRequestIsSafeAfterIncompleteRequest` (see
   [recovery.md](recovery.md#first-telegram-after-a-failure)) covers only reads.
 

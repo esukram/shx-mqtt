@@ -106,6 +106,8 @@ type loginHook struct {
 	auth.Hook
 	reject   atomic.Bool
 	rejected atomic.Int32 // number of logins rejected because of reject
+
+	rejectCommands atomic.Bool // rejects subscriptions to the topics of commands
 }
 
 func (h *loginHook) OnConnectAuthenticate(client *mqtt.Client, packet packets.Packet) bool {
@@ -114,6 +116,13 @@ func (h *loginHook) OnConnectAuthenticate(client *mqtt.Client, packet packets.Pa
 		return false
 	}
 	return h.Hook.OnConnectAuthenticate(client, packet)
+}
+
+func (h *loginHook) OnACLCheck(client *mqtt.Client, topic string, write bool) bool {
+	if h.rejectCommands.Load() && !write && strings.HasSuffix(topic, "/set") {
+		return false
+	}
+	return h.Hook.OnACLCheck(client, topic, write)
 }
 
 func startBroker(t *testing.T) broker {
@@ -326,7 +335,8 @@ type app struct {
 
 // startApp starts the app on a simulated serial port. It polls only when the
 // test sends to poll. After a failure, it sends the delay to delays and waits
-// until the test sends to retry. Labels are the option as JSON.
+// until the test sends to retry. Labels are the option as JSON. Other options can
+// follow it. The data of the app is next to the port.
 func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels string) app {
 	t.Helper()
 	port := newSerialPort(t)
@@ -336,11 +346,16 @@ func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels strin
 
 func startAppOn(t *testing.T, port *serialPort, supervisorURL, labels string) app {
 	t.Helper()
-	return startAppWith(t, port, supervisorURL, writeOptions(t, fmt.Sprintf(
-		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "labels": %s}`, port.path, labels)))
+	options := filepath.Join(filepath.Dir(port.path), "options.json")
+	if err := os.WriteFile(options, fmt.Appendf(nil,
+		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "labels": %s}`, port.path, labels), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return startAppWith(t, port, supervisorURL, options)
 }
 
-// startAppWith is like startAppOn, but with the path of all options.
+// startAppWith is like startAppOn, but with the path of all options. The data of
+// the app is next to them.
 func startAppWith(t *testing.T, port *serialPort, supervisorURL, options string) app {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -364,6 +379,9 @@ func startAppWith(t *testing.T, port *serialPort, supervisorURL, options string)
 	delays := make(chan time.Duration, 100)
 	retry := make(chan time.Time)
 	after := func(d time.Duration) <-chan time.Time {
+		if d == quietTime { // none of the delays has this length
+			return time.After(0)
+		}
 		delays <- d
 		return retry
 	}
@@ -1003,6 +1021,7 @@ func TestAppStopsDuringRead(t *testing.T) {
 	path, device := serialtest.NewPort(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	started := time.Now()
 	var stopped time.Time
 	more := make(chan int, 1)
 	go func() {
@@ -1015,6 +1034,9 @@ func TestAppStopsDuringRead(t *testing.T) {
 	}()
 	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused", time.Tick, time.After); err != nil {
 		t.Errorf("got %v, want no error", err)
+	}
+	if quiet := stopped.Sub(started); quiet < quietTime {
+		t.Errorf("the first telegram came after %v, want at least %v", quiet, quietTime)
 	}
 	if n := <-more; n > 0 {
 		t.Errorf("the app sent %d bytes after the stop", n)

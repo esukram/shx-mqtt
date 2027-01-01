@@ -10,7 +10,7 @@ number); complete telegrams are written as plain hexadecimal bytes. See
 adding a record. Offsets below are 0-based within the `data` field of the
 reply. The layouts come from the vendor description for firmware 1.20. The
 record sizes are the same on firmware 1.30. "Other fields" are not used by the
-app, and their values are not verified unless the text says so.
+app, and their values are not verified, unless the text says so.
 
 ## Firmware version (`skz = 0x10`, decimal 16)
 

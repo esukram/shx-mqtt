@@ -231,3 +231,18 @@ func TestWriteRecordTelegrams(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeMode(t *testing.T) {
+	for _, tt := range []struct {
+		operatingMode   byte
+		manualValue, on int
+		want            Mode
+	}{
+		{0, 1000, 1000, Auto}, {1, 1000, 1000, On}, {1, 0, 1000, Off},
+		{1, 30, 100, UnknownMode}, {1, 0, 0, Off}, {2, 0, 100, UnknownMode},
+	} {
+		if got := decodeMode(tt.operatingMode, tt.manualValue, tt.on); got != tt.want {
+			t.Errorf("%+v: got %d", tt, got)
+		}
+	}
+}

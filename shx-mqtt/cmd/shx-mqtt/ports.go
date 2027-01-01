@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,26 +19,31 @@ type port struct {
 	entities []homeassistant.Entity
 	// read reads the port once and returns the values of all its entities.
 	read func() (homeassistant.State, error)
+	// control is the key of the entity that changes the mode of the port with
+	// set. It is empty if the user cannot control the port.
+	control string
+	set     func(shx.Mode) error
 }
 
 // finder collects the ports to show and their first values.
 type finder struct {
-	client *shx.Client
-	log    *slog.Logger
-	labels map[string]string // the names that the user has set, by port
-	logged map[string]bool   // the ports without a name that are already in the log
-	steady bool              // filter the temperatures
-	named  []label           // the ports that have a name in the controller
-	ports  []port
-	state  homeassistant.State
+	client   *shx.Client
+	log      *slog.Logger
+	labels   map[string]string // the names that the user has set, by port
+	controls []string          // the ports that the user can control
+	logged   map[string]bool   // the ports without a name that are already in the log
+	steady   bool              // filter the temperatures
+	named    []label           // the ports that have a name in the controller
+	ports    []port
+	state    homeassistant.State
 }
 
 // findPorts reads all inputs and outputs, and returns those that have a name in
-// the controller or a label. Named are only those with a name in the controller.
-// It logs the others, except those in logged, and adds them to it. With steady,
-// the ports filter their temperatures.
-func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string, logged map[string]bool, steady bool) (ports []port, named []label, state homeassistant.State, err error) {
-	f := finder{client: client, log: log, labels: labels, logged: logged, steady: steady, state: homeassistant.State{}}
+// the controller or a label, or that the user can control. Named are only those
+// with a name in the controller. It logs the others, except those in logged, and
+// adds them to it. With steady, the ports filter their temperatures.
+func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string, controls []string, logged map[string]bool, steady bool) (ports []port, named []label, state homeassistant.State, err error) {
+	f := finder{client: client, log: log, labels: labels, controls: controls, logged: logged, steady: steady, state: homeassistant.State{}}
 	boards := 1
 	second, err := client.HasSecondBoard()
 	if err != nil {
@@ -63,6 +69,11 @@ func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string, l
 			log.Warn("no entity for the port of a label", "port", id)
 		}
 	}
+	for _, id := range controls {
+		if _, found := f.state[controlKey(id)]; !found {
+			log.Warn("cannot control the port: it does not exist or is not a switch or an output", "port", id)
+		}
+	}
 	return f.ports, f.named, f.state, nil
 }
 
@@ -73,7 +84,8 @@ func (f *finder) input(board, number int) error {
 		return err
 	}
 	kind, known := inputKinds[input.Type]
-	if input.NameID == 0 && f.labels[id] == "" {
+	controlled := input.Type == shx.Switch && f.controlled(id, input.Mode)
+	if input.NameID == 0 && f.labels[id] == "" && !controlled {
 		if known && input.Value != nil {
 			f.logUnnamed(id, kind, inputValue(kind, input))
 		}
@@ -93,6 +105,9 @@ func (f *finder) input(board, number int) error {
 			Key: key(id) + "_adjustment", Name: name + " adjustment", Kind: homeassistant.Adjustment,
 		})
 	}
+	if controlled {
+		entities = append(entities, controlEntity(id, name))
+	}
 	var filter steady
 	values := func(input shx.Input) homeassistant.State {
 		if f.steady && kind == homeassistant.Temperature {
@@ -100,14 +115,23 @@ func (f *finder) input(board, number int) error {
 		}
 		state := homeassistant.State{}
 		for _, e := range entities {
+			if e.Kind == homeassistant.Control {
+				state[e.Key] = modeValue(input.Mode)
+				continue
+			}
 			state[e.Key] = inputValue(e.Kind, input)
 		}
 		return state
 	}
-	f.add(entities, values(input), func() (homeassistant.State, error) {
+	p := port{entities: entities, read: func() (homeassistant.State, error) {
 		input, err := f.client.Input(board, number)
 		return values(input), err
-	})
+	}}
+	if controlled {
+		p.control = controlKey(id)
+		p.set = func(mode shx.Mode) error { return f.client.SetInput(board, number, mode) }
+	}
+	f.add(p, values(input))
 	return nil
 }
 
@@ -121,7 +145,8 @@ func (f *finder) output(board, number int) error {
 	if output.Min < output.Max {
 		kind = homeassistant.Percentage
 	}
-	if output.NameID == 0 && f.labels[id] == "" {
+	controlled := f.controlled(id, output.Mode)
+	if output.NameID == 0 && f.labels[id] == "" && !controlled {
 		f.logUnnamed(id, kind, outputValue(kind, output))
 		return nil
 	}
@@ -129,14 +154,26 @@ func (f *finder) output(board, number int) error {
 	if err != nil {
 		return err
 	}
-	entity := homeassistant.Entity{Key: key(id), Name: name, Kind: kind}
-	values := func(output shx.Output) homeassistant.State {
-		return homeassistant.State{entity.Key: outputValue(kind, output)}
+	entities := []homeassistant.Entity{{Key: key(id), Name: name, Kind: kind}}
+	if controlled {
+		entities = append(entities, controlEntity(id, name))
 	}
-	f.add([]homeassistant.Entity{entity}, values(output), func() (homeassistant.State, error) {
+	values := func(output shx.Output) homeassistant.State {
+		state := homeassistant.State{key(id): outputValue(kind, output)}
+		if controlled {
+			state[controlKey(id)] = modeValue(output.Mode)
+		}
+		return state
+	}
+	p := port{entities: entities, read: func() (homeassistant.State, error) {
 		output, err := f.client.Output(board, number)
 		return values(output), err
-	})
+	}}
+	if controlled {
+		p.control = controlKey(id)
+		p.set = func(mode shx.Mode) error { return f.client.SetOutput(board, number, mode) }
+	}
+	f.add(p, values(output))
 	return nil
 }
 
@@ -149,8 +186,20 @@ func (f *finder) logUnnamed(id string, kind homeassistant.Kind, value any) {
 	f.log.Info("port without a name", "port", id, "kind", kindNames[kind], "value", value)
 }
 
-func (f *finder) add(entities []homeassistant.Entity, values homeassistant.State, read func() (homeassistant.State, error)) {
-	f.ports = append(f.ports, port{entities, read})
+// controlled reports whether the user can control the port. If not, but the port
+// is in a manual mode, nobody would see in Home Assistant why it does not react.
+func (f *finder) controlled(id string, mode shx.Mode) bool {
+	if slices.Contains(f.controls, id) {
+		return true
+	}
+	if mode == shx.On || mode == shx.Off {
+		f.log.Warn("the port is in manual mode, but not in the option controls", "port", id, "mode", modeValue(mode))
+	}
+	return false
+}
+
+func (f *finder) add(p port, values homeassistant.State) {
+	f.ports = append(f.ports, p)
 	maps.Copy(f.state, values)
 }
 
@@ -227,18 +276,41 @@ const stablePolls = 3
 // one that is not published yet, so that a slow broker does not delay the reads.
 // It calls stable once, after stablePolls, and logs only the duration of the
 // first poll.
-func poll(ctx context.Context, log *slog.Logger, client *shx.Client, ports []port, ticks <-chan time.Time, states chan homeassistant.State, stable func()) error {
-	for polls := 1; ; polls++ {
+//
+// Between two polls, it sets the modes that the user has chosen. Then it
+// publishes them at once, and polls again to show what the controller does.
+func poll(ctx context.Context, log *slog.Logger, client *shx.Client, ports []port, state homeassistant.State, controls *controls, ticks <-chan time.Time, states chan homeassistant.State, stable func()) error {
+	publish := func(state homeassistant.State) {
+		select {
+		case <-states:
+		default:
+		}
+		states <- state
+	}
+	first := true
+	for polls := 0; ; {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-controls.changed:
+			values, err := controls.apply(ports)
+			if err != nil {
+				return err
+			}
+			if len(values) == 0 {
+				continue
+			}
+			state = maps.Clone(state) // the other one is already published
+			maps.Copy(state, values)
+			publish(state)
 		case <-ticks:
+			polls++
 		}
 		start := time.Now()
 		if err := client.CheckFirmware(); err != nil {
 			return err
 		}
-		state := homeassistant.State{}
+		state = homeassistant.State{}
 		for _, p := range ports {
 			values, err := p.read()
 			if err != nil {
@@ -246,14 +318,11 @@ func poll(ctx context.Context, log *slog.Logger, client *shx.Client, ports []por
 			}
 			maps.Copy(state, values)
 		}
-		if polls == 1 {
+		if first {
+			first = false
 			log.Info("finished the first poll", "duration", time.Since(start).Round(time.Millisecond))
 		}
-		select {
-		case <-states:
-		default:
-		}
-		states <- state
+		publish(state)
 		if polls == stablePolls {
 			stable()
 		}
