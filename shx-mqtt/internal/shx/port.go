@@ -93,9 +93,9 @@ func (c *Client) readRecord(recordType byte, index int) ([]byte, error) {
 }
 
 // recordIndex returns the index of the record of a terminal. It is negative if
-// the board has no such terminal: the index could belong to the next board.
+// there is no such terminal: the index could belong to another one.
 func recordIndex(board, number, terminals, records int) int {
-	if number < 1 || number > terminals {
+	if board < 0 || board >= boards || number < 1 || number > terminals {
 		return -1
 	}
 	return board*records + number - 1

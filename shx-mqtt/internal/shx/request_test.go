@@ -192,3 +192,42 @@ func TestFirmwareRequestIsSafeAfterIncompleteRequest(t *testing.T) {
 		}
 	}
 }
+
+// The telegrams are written out, so that a mistake in the layout makes the test
+// fail. The records are those of X1.10 and Y1.5.
+func TestWriteRecordTelegrams(t *testing.T) {
+	const (
+		input  = "\x00\x00\x8e\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+		output = "\x00\x00\x8e\x1e\x50\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14"
+	)
+	for name, tt := range map[string]struct {
+		recordType byte
+		index      int
+		record     string
+		mode       Mode
+		want       string
+	}{
+		"input on": {inputRecord, 25, input, On,
+			"\x7f\x7f\x00\x15\x53\x0a\x00\x19\x00\x01\x00\x8e\x00\x00\x04\x00\x03\xe8\x00\x00\x00\x00\x00\x00\x08"},
+		"input off": {inputRecord, 25, input, Off,
+			"\x7f\x7f\x00\x15\x53\x0a\x00\x19\x00\x01\x00\x8e\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1d"},
+		"input auto": {inputRecord, 25, "\x01" + input[1:], Auto,
+			"\x7f\x7f\x00\x15\x53\x0a\x00\x19\x00\x00\x00\x8e\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1c"},
+		"output on": {outputRecord, 16, output, On,
+			"\x7f\x7f\x00\x1b\x53\x09\x00\x10\x00\x01\x00\x8e\x1e\x50\x50\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14\x17"},
+		"output off": {outputRecord, 16, output, Off,
+			"\x7f\x7f\x00\x1b\x53\x09\x00\x10\x00\x01\x00\x8e\x1e\x50\x00\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14\xc7"},
+	} {
+		read, err := readRecord(tt.recordType, tt.index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := withMode(tt.recordType, []byte(tt.record), tt.mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := writeRecord(read, data).telegram; got != tt.want {
+			t.Errorf("%s: got % x, want % x", name, got, tt.want)
+		}
+	}
+}

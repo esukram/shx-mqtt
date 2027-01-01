@@ -1,4 +1,5 @@
-// Package shx reads data from a SOLARier SHX heating controller. It cannot write.
+// Package shx reads data from a SOLARier SHX heating controller and sets the mode
+// of its switches and outputs.
 package shx
 
 import (
@@ -27,6 +28,8 @@ var ErrNoReply = errors.New("no valid reply")
 // ErrUnsupportedFirmware means that it is not safe to send more requests.
 var ErrUnsupportedFirmware = errors.New("not supported")
 
+var errRefused = errors.New("the controller refused the request")
+
 // Port is an open connection to the controller.
 type Port interface {
 	io.ReadWriter
@@ -47,7 +50,7 @@ type MainScreen struct {
 	Line1, Line2 string
 }
 
-// Client reads from a controller with a supported firmware. It is not safe for
+// Client talks to a controller with a supported firmware. It is not safe for
 // concurrent use.
 type Client struct {
 	port    Port
@@ -128,7 +131,7 @@ func (c *Client) exchange(r request) ([]byte, error) {
 			return data, nil
 		}
 		if r.isRefused(received) {
-			return nil, errors.New("the controller refused the request")
+			return nil, errRefused
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			return nil, fmt.Errorf("%w (%d bytes received)", ErrNoReply, len(received))

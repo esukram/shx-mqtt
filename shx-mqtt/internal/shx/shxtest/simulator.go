@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,6 +26,13 @@ const Firmware130 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x1e\x82"
 // test fails if it does.
 const Unexpected = "unexpected"
 
+// What the simulator does with a write.
+const (
+	Accept = "accept" // confirm it and change the record
+	Ignore = "ignore" // confirm it, but keep the record
+	Refuse = "refuse"
+)
+
 // Replies are what the simulator sends. Firmware and Parameters are raw bytes:
 // one entry for each expected request, in this order. An empty entry means no
 // reply.
@@ -35,6 +43,11 @@ type Replies struct {
 	// read of a record gets its next entry, and then always the last one. An
 	// empty entry means no reply.
 	Records map[Record][]string
+	// Writes has one entry for each expected write, in this order. An empty entry
+	// means no answer.
+	Writes []string
+
+	sent map[Record]string // the data of the last reply for each record
 }
 
 // Record identifies a record of the controller.
@@ -55,6 +68,33 @@ func (r Record) safe() bool {
 		return r.Index == 1
 	case 0x15: // custom names
 		return r.Index <= 149
+	}
+	return false
+}
+
+// writable reports whether the app may write data to the record. Sent is what the
+// simulator has sent last for it. The app may only change the operating mode and
+// the manual value, and only for outputs and for inputs that are a switch.
+func (r Record) writable(data, sent string) bool {
+	if !r.safe() || sent == "" || len(data) != len(sent) {
+		return false
+	}
+	var start, end int // of the manual value
+	var on string
+	switch {
+	case r.Type == 0x0a && data[1] == 0:
+		start, end, on = 7, 9, "\x03\xe8"
+	case r.Type == 0x09 && data[4] <= 100:
+		start, end, on = 5, 6, data[4:5]
+	default:
+		return false
+	}
+	manual, off := data[start:end], strings.Repeat("\x00", end-start)
+	switch data[0] {
+	case 0: // automatic
+		return data[1:] == sent[1:]
+	case 1:
+		return (manual == on || manual == off) && data[1:start] == sent[1:start] && data[end:] == sent[end:]
 	}
 	return false
 }
@@ -115,9 +155,9 @@ func Start(t testing.TB, conn io.ReadWriteCloser, replies Replies) {
 		}
 		_ = conn.Close()
 		<-done
-		if len(replies.Firmware)+len(replies.Parameters) > 0 {
-			t.Errorf("simulator: %d firmware and %d parameter requests are missing",
-				len(replies.Firmware), len(replies.Parameters))
+		if len(replies.Firmware)+len(replies.Parameters)+len(replies.Writes) > 0 {
+			t.Errorf("simulator: %d firmware requests, %d parameter requests and %d writes are missing",
+				len(replies.Firmware), len(replies.Parameters), len(replies.Writes))
 		}
 	})
 }
@@ -131,6 +171,9 @@ func (r *Replies) next(request string) (string, error) {
 	case parametersRequest:
 		queue = &r.Parameters
 	default:
+		if request[4] == 0x53 {
+			return r.write(request)
+		}
 		return r.record(request)
 	}
 	if len(*queue) == 0 {
@@ -161,20 +204,64 @@ func (r *Replies) record(request string) (string, error) {
 	case Unexpected:
 		return "", errors.New("unexpected request")
 	}
+	if r.sent == nil {
+		r.sent = map[Record]string{}
+	}
+	r.sent[record] = data
 	length := string([]byte{0, byte(len(data) + 6)})
 	return addChecksum("\x7f\x7f" + length + request[4:9] + data), nil
 }
 
+func (r *Replies) write(request string) (string, error) {
+	record := Record{Type: request[5], Index: int(request[6])<<8 | int(request[7])}
+	last := len(request) - 1
+	data := request[9:last]
+	if request[:2] != "\x7f\x7f" || request[8] != 0 || request != addChecksum(request[:last]) || !record.writable(data, r.sent[record]) {
+		return "", errors.New("FORBIDDEN write")
+	}
+	if len(r.Writes) == 0 {
+		return "", errors.New("unexpected write")
+	}
+	action := r.Writes[0]
+	r.Writes = r.Writes[1:]
+	status := "\x01"
+	switch action {
+	case "":
+		return "", nil
+	case Accept:
+		r.Records[record] = []string{data}
+	case Refuse:
+		status = "\xff"
+	}
+	return addChecksum("\x7f\x7f\x00\x07\x00" + request[5:9] + status), nil
+}
+
+// readTelegram reads one telegram with the length that it contains.
+func readTelegram(conn io.Reader) (string, error) {
+	telegram := make([]byte, 4)
+	n, err := io.ReadFull(conn, telegram)
+	if err != nil {
+		return string(telegram[:n]), err
+	}
+	rest := make([]byte, int(telegram[2])<<8|int(telegram[3]))
+	n, err = io.ReadFull(conn, rest)
+	return string(telegram) + string(rest[:n]), err
+}
+
 func serve(t testing.TB, conn io.ReadWriter, replies *Replies) {
 	for {
-		request := make([]byte, len(firmwareRequest))
-		if n, err := io.ReadFull(conn, request); err != nil {
-			if n > 0 {
-				t.Errorf("simulator: incomplete telegram % x", request[:n])
+		request, err := readTelegram(conn)
+		if err != nil {
+			if request != "" {
+				t.Errorf("simulator: incomplete telegram % x", request)
 			}
 			return
 		}
-		reply, err := replies.next(string(request))
+		if len(request) < len(firmwareRequest) {
+			t.Errorf("simulator: FORBIDDEN telegram % x", request)
+			return
+		}
+		reply, err := replies.next(request)
 		if err != nil {
 			t.Errorf("simulator: %v % x", err, request)
 			return

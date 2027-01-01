@@ -1,7 +1,7 @@
 # Controller safety
 
-Why some SHX reads corrupt controller memory, the rules that prevent it, and
-how to add a new read safely. Back to [index.md](index.md).
+Why some SHX reads corrupt controller memory, the rules that prevent it, allowed
+reads and writes, and how to add a new read safely. Back to [index.md](index.md).
 
 ## Why reads can be dangerous
 
@@ -39,13 +39,13 @@ each record type until the controller refused it:
   unknown limits. Reading the allow-listed records below is an inventory of
   known records, not a scan.
 - Only the two fixed, constant read telegrams and requests built by the
-  unexported `readRecord` function in
+  unexported `readRecord` and `writeRecord` functions in
   [`shx-mqtt/internal/shx/request.go`](../shx-mqtt/internal/shx/request.go) are
   sent. `readRecord` allows only the records listed below and returns an error
   before anything is sent for any other record.
-- Writing is not implemented and cannot be triggered from the client. See
-  [Operation codes in telegrams.md](telegrams.md#operation-codes) for the
-  telegrams that write or reset.
+- Never write anything except the [Allowed writes](#allowed-writes). Writes to
+  the EEPROM, resets, writes of single parameters and all other
+  [operation codes](telegrams.md#operation-codes) stay forbidden.
 - Any firmware version other than `1.30` is rejected: the app sends nothing more
   and stops with an error. The version is checked on each connect (at startup
   and after a [failure](recovery.md)) and at the start of each poll, before the
@@ -70,6 +70,39 @@ each record type until the controller refused it:
 
 All of the allowed records above were read on a real controller without changes
 to its memory. That is one controller, so it is not a guarantee.
+
+## Allowed writes
+
+`Client.SetInput` and `Client.SetOutput` in
+[`shx-mqtt/internal/shx/write.go`](../shx-mqtt/internal/shx/write.go) can set a
+terminal to `Auto`, `On`, or `Off` using operation `0x53` (write record to RAM).
+The app itself does not call these methods yet, so the running app still only
+reads.
+
+- **Scope:** only switch inputs (type `0`) and outputs in
+  [Allow-listed reads](#allow-listed-reads). Of the settings, only the operating
+  mode and the manual value change (see [records.md](records.md)).
+- **Effect on the controller:** for an input in manual mode, the controller
+  applies its own rules using the manual value instead of the real switch. An
+  output in manual mode ignores the controller's rules, including those that
+  protect the heating.
+- **Simulator:** [`shx-mqtt/internal/shx/shxtest/simulator.go`](../shx-mqtt/internal/shx/shxtest/simulator.go)
+  enforces its own, separately written rules for writes (`Record.writable`).
+- **Tested on one real controller** (supervised by the owner, before this code
+  existed): `On`, `Off`, and `Auto` for two switch inputs and one output, held
+  for at most about 90 s. The output followed in about 1 s; a changed input took
+  about 5 to 6 s to switch the output. Other settings that were compared did not
+  change. **Not tested:** a longer manual mode, and a restart of the controller
+  during manual mode (only the vendor says that a restart undoes RAM writes).
+- **Open risk (must be solved before the app uses this):** if a write breaks
+  off, the controller may still wait for the rest, and the next firmware requests
+  (up to three, one per second) can complete it to a valid but wrong write of the
+  same record (by calculation in about 1 of 265 cases for inputs, 1 of 390 for
+  outputs). It is not known how long the controller waits. This must be measured
+  with the owner's approval, and the app must then be silent for longer before its
+  first telegram.
+  `TestFirmwareRequestIsSafeAfterIncompleteRequest` (see
+  [recovery.md](recovery.md#first-telegram-after-a-failure)) covers only reads.
 
 ## Record types and limits
 
