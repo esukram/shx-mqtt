@@ -12,5 +12,11 @@ services:
   - mqtt:need
 options:
   device: null
+  baud_rate: "57600"
+  parity: none
+  stop_bits: "1"
 schema:
   device: "device(subsystem=tty)"
+  baud_rate: list(9600|19200|38400|57600|115200)
+  parity: list(none|even|odd)
+  stop_bits: list(1|2)

@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Reads the firmware version and the two main screen lines from the SHX controller on startup (read-only) and writes them to the app log.
+- Checks for firmware 1.30 and stops with an error if the controller runs another firmware or does not answer.
+- Options `baud_rate` (default `57600`), `parity` (default `none`), and `stop_bits` (default `1`) for controllers that do not use the standard 57600 8N1 serial settings.
+
 ## 0.1.0
 
 Released on 2026-12-30. The first version: a project scaffold, without any functionality yet.

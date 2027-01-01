@@ -2,3 +2,12 @@ configuration:
   device:
     name: Serial port
     description: The serial port that the SHX controller is connected to.
+  baud_rate:
+    name: Baud rate
+    description: Serial baud rate. Leave at 57600 unless the controller is configured differently.
+  parity:
+    name: Parity
+    description: Serial parity. Leave at none unless the controller is configured differently.
+  stop_bits:
+    name: Stop bits
+    description: Number of serial stop bits. Leave at 1 unless the controller is configured differently.

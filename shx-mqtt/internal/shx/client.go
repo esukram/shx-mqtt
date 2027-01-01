@@ -1,0 +1,138 @@
+// Package shx reads data from a SOLARier SHX heating controller. It cannot write.
+package shx
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"golang.org/x/text/encoding/charmap"
+)
+
+const (
+	attempts     = 3
+	replyTimeout = time.Second
+	pause        = 20 * time.Millisecond // before each telegram
+)
+
+// supportedVersion is the only firmware that the requests are known to be safe for.
+var supportedVersion = Version{Major: 1, Minor: 30}
+
+var errNoReply = errors.New("no valid reply")
+
+// Port is an open connection to the controller.
+type Port interface {
+	io.ReadWriter
+	SetDeadline(t time.Time) error
+}
+
+// Version is the version of the controller firmware.
+type Version struct {
+	Major, Minor byte
+}
+
+func (v Version) String() string {
+	return fmt.Sprintf("%d.%02d", v.Major, v.Minor)
+}
+
+// MainScreen is the text on the main screen of the controller.
+type MainScreen struct {
+	Line1, Line2 string
+}
+
+// Client reads from a controller with a supported firmware. It is not safe for
+// concurrent use.
+type Client struct {
+	port    Port
+	version Version
+}
+
+// Connect reads the firmware version and fails if it is not supported. So no
+// other request can reach an unknown firmware.
+func Connect(port Port) (*Client, error) {
+	c := &Client{port: port}
+	data, err := c.read(readFirmwareVersion)
+	if err != nil {
+		return nil, err
+	}
+	c.version = Version{Major: data[0], Minor: data[1]}
+	if c.version != supportedVersion {
+		return nil, fmt.Errorf("firmware version %s is not supported, only %s", c.version, supportedVersion)
+	}
+	return c, nil
+}
+
+// FirmwareVersion returns the version that Connect has read.
+func (c *Client) FirmwareVersion() Version {
+	return c.version
+}
+
+// MainScreen reads the two lines of the main screen.
+func (c *Client) MainScreen() (MainScreen, error) {
+	data, err := c.read(readGeneralParameters)
+	if err != nil {
+		return MainScreen{}, err
+	}
+	return MainScreen{Line1: decodeText(data[116:136]), Line2: decodeText(data[136:156])}, nil
+}
+
+// read sends r until the controller answers it. Only a missing reply is worth
+// another attempt: all other errors mean that the connection is broken.
+func (c *Client) read(r request) ([]byte, error) {
+	var err error
+	for range attempts {
+		var data []byte
+		data, err = c.exchange(r)
+		if err == nil {
+			return data, nil
+		}
+		if !errors.Is(err, errNoReply) {
+			return nil, fmt.Errorf("read %s: %w", r.name, err)
+		}
+	}
+	return nil, fmt.Errorf("read %s: %w after %d attempts", r.name, err, attempts)
+}
+
+// exchange sends r once and waits for the reply. Its errors must not contain
+// received bytes, because the general parameters include the session code.
+func (c *Client) exchange(r request) ([]byte, error) {
+	time.Sleep(pause)
+	if err := c.port.SetDeadline(time.Now().Add(replyTimeout)); err != nil {
+		return nil, fmt.Errorf("set deadline: %w", err)
+	}
+	if _, err := io.WriteString(c.port, r.telegram); err != nil {
+		return nil, fmt.Errorf("send: %w", err)
+	}
+	var received []byte
+	chunk := make([]byte, 256)
+	for {
+		n, err := c.port.Read(chunk)
+		received = append(received, chunk[:n]...)
+		if data, found := r.findReply(received); found {
+			return data, nil
+		}
+		if r.isRefused(received) {
+			return nil, errors.New("the controller refused the request")
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return nil, fmt.Errorf("%w (%d bytes received)", errNoReply, len(received))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("receive: %w", err)
+		}
+	}
+}
+
+// decodeText decodes a text field. A text that is shorter than its field ends
+// with a NUL byte or is padded with spaces.
+func decodeText(field []byte) string {
+	text, _, _ := bytes.Cut(field, []byte{0})
+	var b []rune
+	for _, c := range bytes.TrimRight(text, " ") {
+		b = append(b, charmap.Windows1252.DecodeByte(c))
+	}
+	return string(b)
+}
