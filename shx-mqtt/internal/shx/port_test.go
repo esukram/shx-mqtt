@@ -11,8 +11,12 @@ import (
 // connectTo returns a client for a simulated controller with the records.
 func connectTo(t *testing.T, records map[shxtest.Record]string) *shx.Client {
 	t.Helper()
+	entries := map[shxtest.Record][]string{}
+	for record, data := range records {
+		entries[record] = []string{data}
+	}
 	client, err := shx.Connect(startSimulator(t, shxtest.Replies{
-		Firmware: []string{shxtest.Firmware130}, Records: records,
+		Firmware: []string{shxtest.Firmware130}, Records: entries,
 	}))
 	if err != nil {
 		t.Fatal(err)

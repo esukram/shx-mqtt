@@ -32,24 +32,48 @@ type System struct {
 	Model    string
 	Firmware string
 	Name     string
+	Entities []Entity
 }
+
+// Entity shows a value of the controller.
+type Entity struct {
+	Key  string // in the payloads and the unique ID, such as x0_1
+	Name string
+	Kind Kind
+}
+
+// Kind is what the value of an entity means, and its type in a State.
+type Kind int
+
+// The kinds of entities.
+const (
+	OnOff       Kind = iota // bool
+	Temperature             // float64, in °C
+	Percentage              // int
+	DialMode                // string, one of DialModes
+	Adjustment              // float64, in K
+)
+
+// DialModes are the positions of the mode switch of a room dial.
+var DialModes = []string{"Auto", "Day", "Night", "Off"}
+
+// State has the values of all entities by key. A value is nil if it is not known.
+type State map[string]any
 
 type message struct {
 	topic   string
-	payload []byte
+	payload string
 }
 
-// Publish connects to the broker and publishes system, again after each
-// reconnection, until ctx is done. It fails only if the first connection fails.
+// Publish connects to the broker and publishes system and each state from states
+// until ctx is done. After each reconnection, it publishes system and the last
+// state again. It fails only if the first connection fails. States must already
+// have the first state.
 //
 // It does not disconnect: the broker then sends the will when the app exits, so
 // that "offline" is always the last status. An "offline" from the app could be
 // overtaken by an "online" that the library sends again after a reconnection.
-func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System) error {
-	messages, err := system.messages()
-	if err != nil {
-		return err
-	}
+func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System, states <-chan State) error {
 	// The handler only signals, so that all publishing happens in the loop below.
 	connected := make(chan struct{}, 1)
 	client := mqtt.NewClient(mqtt.NewClientOptions().
@@ -77,19 +101,28 @@ func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System
 	if err := wait(ctx, client.Connect()); err != nil {
 		return fmt.Errorf("connect to the MQTT broker: %w", err)
 	}
+	state := <-states
 	for {
+		var messages []message
+		var done string
 		select {
-		case <-connected:
-			// There is no timeout, because a slow broker can still confirm.
-			// After a failure the connection is broken, and the next one
-			// publishes again.
-			if err := publish(ctx, client, messages...); err == nil {
-				log.Info("published to Home Assistant")
-			} else if ctx.Err() == nil {
-				log.Warn("could not publish to Home Assistant", "error", err)
+		case state = <-states:
+			if !client.IsConnectionOpen() {
+				continue // the next connection publishes it
 			}
+			messages = []message{system.state(state)}
+		case <-connected:
+			messages = []message{system.discovery(), system.state(state), {statusTopic, online}}
+			done = "published to Home Assistant"
 		case <-ctx.Done():
 			return nil
+		}
+		// There is no timeout, because a slow broker can still confirm. After a
+		// failure the connection is broken, and the next one publishes again.
+		if err := publish(ctx, client, messages...); err != nil && ctx.Err() == nil {
+			log.Warn("could not publish to Home Assistant", "error", err)
+		} else if err == nil && done != "" {
+			log.Info(done)
 		}
 	}
 }
@@ -113,11 +146,24 @@ func wait(ctx context.Context, token mqtt.Token) error {
 	}
 }
 
-// messages returns everything to publish, in this order.
+type object = map[string]any
+
+// discovery describes the device and its entities.
 // See https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload
-func (s System) messages() ([]message, error) {
-	type object = map[string]any
-	discovery, err := json.Marshal(object{
+func (s System) discovery() message {
+	components := object{
+		"system_name": object{
+			"platform":        "sensor",
+			"unique_id":       id + "_system_name",
+			"name":            "System name",
+			"entity_category": "diagnostic",
+			"value_template":  "{{ value_json.system_name }}",
+		},
+	}
+	for _, e := range s.Entities {
+		components[e.Key] = e.component()
+	}
+	return message{discoveryTopic, toJSON(object{
 		"device": object{
 			"identifiers":  []string{id},
 			"name":         "SHX",
@@ -128,22 +174,56 @@ func (s System) messages() ([]message, error) {
 		"origin":             object{"name": "SHX MQTT"},
 		"availability_topic": statusTopic,
 		"state_topic":        stateTopic,
-		"components": object{
-			"system_name": object{
-				"platform":        "sensor",
-				"unique_id":       id + "_system_name",
-				"name":            "System name",
-				"entity_category": "diagnostic",
-				"value_template":  "{{ value_json.system_name }}",
-			},
-		},
-	})
-	if err != nil {
-		return nil, err
+		"components":         components,
+	})}
+}
+
+func (e Entity) component() object {
+	c := object{
+		"platform":       "sensor",
+		"unique_id":      id + "_" + e.Key,
+		"name":           e.Name,
+		"value_template": "{{ value_json." + e.Key + " }}",
 	}
-	state, err := json.Marshal(object{"system_name": s.Name})
-	if err != nil {
-		return nil, err
+	switch e.Kind {
+	case OnOff:
+		c["platform"] = "binary_sensor"
+	case Temperature:
+		c["device_class"] = "temperature"
+		c["unit_of_measurement"] = "°C"
+		c["state_class"] = "measurement"
+	case Percentage:
+		c["unit_of_measurement"] = "%"
+		c["state_class"] = "measurement"
+	case DialMode:
+		c["device_class"] = "enum"
+		c["options"] = DialModes
+	case Adjustment:
+		c["unit_of_measurement"] = "K"
+		c["state_class"] = "measurement"
 	}
-	return []message{{discoveryTopic, discovery}, {stateTopic, state}, {statusTopic, []byte(online)}}, nil
+	return c
+}
+
+func (s System) state(state State) message {
+	values := object{"system_name": s.Name}
+	for key, value := range state {
+		switch value {
+		case true:
+			value = "ON"
+		case false:
+			value = "OFF"
+		}
+		values[key] = value
+	}
+	return message{stateTopic, toJSON(values)}
+}
+
+// toJSON encodes a payload. It consists of texts and numbers, which cannot fail.
+func toJSON(payload object) string {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
 }

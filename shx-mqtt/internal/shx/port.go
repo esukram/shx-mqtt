@@ -23,10 +23,11 @@ type Input struct {
 	NameID byte
 	Type   InputType
 	// Value is the temperature in °C, or 100 if a switch is on and 0 if it is
-	// off. For a room dial, it is probably the adjustment of the setpoint. It is
-	// nil if there is no valid value, for example without a sensor.
+	// off. For a room dial, it is the adjustment of the setpoint, about -3 to
+	// 3. It is nil if there is no valid value, for example without a sensor.
 	Value *float64
-	// Position is the raw position of the mode switch of a room dial. 0 is Auto.
+	// Position is the mode switch of a room dial: 0 is Auto, 1 is the sun, 2 is
+	// the moon and 3 is off.
 	Position byte
 }
 
@@ -43,7 +44,7 @@ type Output struct {
 
 // Input reads an input: board 1 and number 4 is X1.4.
 func (c *Client) Input(board, number int) (Input, error) {
-	data, err := c.readRecord(inputRecord, recordIndex(board, number, inputsPerBoard, inputsPerBoard))
+	data, err := c.readRecord(inputRecord, recordIndex(board, number, InputsPerBoard, InputsPerBoard))
 	if err != nil {
 		return Input{}, err
 	}
@@ -52,7 +53,7 @@ func (c *Client) Input(board, number int) (Input, error) {
 
 // Output reads an output: board 1 and number 8 is Y1.8.
 func (c *Client) Output(board, number int) (Output, error) {
-	data, err := c.readRecord(outputRecord, recordIndex(board, number, outputsPerBoard, outputRecords))
+	data, err := c.readRecord(outputRecord, recordIndex(board, number, OutputsPerBoard, outputRecords))
 	if err != nil {
 		return Output{}, err
 	}

@@ -15,8 +15,12 @@ options:
   baud_rate: "57600"
   parity: none
   stop_bits: "1"
+  labels: []
 schema:
   device: "device(subsystem=tty)"
   baud_rate: list(9600|19200|38400|57600|115200)
   parity: list(none|even|odd)
   stop_bits: list(1|2)
+  labels:
+    - port: match(^(X[01]\.([1-9]|1[0-6])|Y[01]\.[1-8])$)
+      name: str(1,)

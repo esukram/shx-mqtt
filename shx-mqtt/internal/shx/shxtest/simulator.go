@@ -27,9 +27,10 @@ const Firmware130 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x1e\x82"
 type Replies struct {
 	Firmware   []string
 	Parameters []string
-	// Records are the data of other records. Each can be read in any order and
-	// any number of times.
-	Records map[Record]string
+	// Records are the data of other records, which can be read in any order. Each
+	// read of a record gets its next entry, and then always the last one. An
+	// empty entry means no reply.
+	Records map[Record][]string
 }
 
 // Record identifies a record of the controller.
@@ -62,6 +63,26 @@ func Parameters(line1, line2 string) string {
 	copy(data[116:136], fmt.Sprintf("%-20s", line1))
 	copy(data[136:156], fmt.Sprintf("%-20s", line2))
 	return addChecksum("\x7f\x7f\x00\xd0\x4c\x0d\x00\x00\x00" + string(data))
+}
+
+// Input returns the data of an input record. The value is in tenths. Bytes that
+// the app must not use are "x".
+func Input(inputType, nameID, position byte, value int16) string {
+	return "x" + string([]byte{inputType, nameID}) + "xxxxxxxxx" + string([]byte{position}) + bigEndian(value)
+}
+
+// Output returns the data of an output record. The value is in percent.
+func Output(nameID, minimum, maximum byte, value int16) string {
+	return "xx" + string([]byte{nameID, minimum, maximum}) + "xxxxxxxx" + bigEndian(value) + "xxxxxx"
+}
+
+// Name returns the data of a custom name record.
+func Name(text string) string {
+	return fmt.Sprintf("%-16s", text)
+}
+
+func bigEndian(value int16) string {
+	return string([]byte{byte(value >> 8), byte(value)})
 }
 
 func addChecksum(telegram string) string {
@@ -122,9 +143,16 @@ func (r *Replies) record(request string) (string, error) {
 	if request != valid || !record.safe() {
 		return "", errors.New("FORBIDDEN telegram")
 	}
-	data, ok := r.Records[record]
-	if !ok {
+	entries := r.Records[record]
+	if len(entries) == 0 {
 		return "", errors.New("unexpected request")
+	}
+	data := entries[0]
+	if len(entries) > 1 {
+		r.Records[record] = entries[1:]
+	}
+	if data == "" {
+		return "", nil
 	}
 	length := string([]byte{0, byte(len(data) + 6)})
 	return addChecksum("\x7f\x7f" + length + request[4:9] + data), nil

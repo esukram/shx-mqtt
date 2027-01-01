@@ -59,15 +59,16 @@ The `vsi` field carries the 0-based record index:
     - `4`: room dial, a wall unit with two knobs: a setpoint adjustment
       (minus, 0, plus) and a mode switch (moon, Auto, sun, off).
   - Offset `2` (1 byte): name ID (see Custom name below).
-  - Offset `12` (1 byte): mode switch position (only for room dials): `0` = Auto
-    (confirmed on a real unit); the numbers for the other positions are not
-    known yet.
+  - Offset `12` (1 byte): mode switch position (only for room dials), tested on
+    one real unit by setting each position by hand: `0` = Auto, `1` = sun
+    (day), `2` = moon (night), `3` = off ("Aus").
   - Offset `13` (2 bytes, `13..14`): signed 16-bit value in tenths. Both
     `0x7FFF` and `0x8000` mean there is no valid value: `0x7FFF` is what open
     (unconnected) inputs report; `0x8000` was seen once on an unused input, and
-    its exact cause is not known. For a room dial, this value is very likely
-    the setpoint adjustment (signed, in tenths): with the knob at 0 it reads
-    `-0.1`; its scale is not confirmed yet.
+    its exact cause is not known. For a room dial, this is the setpoint knob
+    (full minus `-2.9`, middle `-0.1` to `0.0`, full plus `2.2`, so most likely
+    kelvin added to the room setpoint; not documented by the vendor). The value
+    moves by a few tenths while the mode switch is turned.
 - The vendor does not document the type codes; they are inferred from 21 inputs
   of one real system, so treat other codes as unknown.
 
