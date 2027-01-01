@@ -39,7 +39,10 @@ func run(ctx context.Context, log *slog.Logger, optionsPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := logSystem(log, opts); err != nil {
+	if err := logSystem(ctx, log, opts); err != nil {
+		if ctx.Err() != nil {
+			return nil // stopped during a read, which is not an error
+		}
 		return err
 	}
 	<-ctx.Done()
@@ -69,7 +72,7 @@ func readOptions(optionsPath string) (options, error) {
 	return opts, nil
 }
 
-func logSystem(log *slog.Logger, opts options) error {
+func logSystem(ctx context.Context, log *slog.Logger, opts options) error {
 	log.Info("opening the serial port",
 		"device", opts.Device, "baud_rate", opts.BaudRate, "parity", opts.Parity, "stop_bits", opts.StopBits)
 	port, err := serial.Open(opts.Device, serial.Config{
@@ -79,6 +82,8 @@ func logSystem(log *slog.Logger, opts options) error {
 		return err
 	}
 	defer func() { _ = port.Close() }()
+	// Closing the port ends a running read, so that the app stops at once.
+	defer context.AfterFunc(ctx, func() { _ = port.Close() })()
 
 	client, err := shx.Connect(port)
 	if err != nil {

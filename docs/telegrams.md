@@ -51,5 +51,7 @@ Implemented in
   - A refusal (`vkz` `0x00`, data `0xFF`): the controller rejected the request.
   - A lost or broken connection: retrying on a closed or failed port cannot
     succeed.
-  - An unsupported firmware version: `Connect` fails immediately so no other
-    request reaches unknown firmware (see [safety.md](safety.md)).
+  - An unsupported firmware version (see [safety.md](safety.md) for the
+    reason).
+- When the app is asked to stop during a read, it closes the port, which ends
+  the read at once; this is a normal stop and not an error.

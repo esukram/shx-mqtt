@@ -2,6 +2,8 @@
 package shxtest
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -17,9 +19,6 @@ const (
 // Firmware130 is the reply of a controller with firmware 1.30.
 const Firmware130 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x1e\x82"
 
-// Secret is part of each general parameters reply. It must never be visible.
-const Secret = "SECRET"
-
 // Replies are the raw bytes that the simulator sends: one entry for each
 // expected request, in this order. An empty entry means no reply.
 type Replies struct {
@@ -27,13 +26,13 @@ type Replies struct {
 	Parameters []string
 }
 
-// Parameters returns a general parameters reply with the main screen lines.
+// Parameters returns a general parameters reply with the main screen lines. All
+// other data, such as the session code, is "x", so that it is visible in a test
+// if the app uses it by mistake.
 func Parameters(line1, line2 string) string {
-	data := make([]byte, 202)
-	copy(data[13:113], Secret)
-	copy(data[116:136], line1)
-	copy(data[136:156], line2)
-	copy(data[156:162], Secret)
+	data := bytes.Repeat([]byte("x"), 202)
+	copy(data[116:136], fmt.Sprintf("%-20s", line1))
+	copy(data[136:156], fmt.Sprintf("%-20s", line2))
 	telegram := append([]byte("\x7f\x7f\x00\xd0\x4c\x0d\x00\x00\x00"), data...)
 	sum := 1
 	for _, b := range telegram {

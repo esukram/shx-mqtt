@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/serial"
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/serial/serialtest"
@@ -26,19 +28,48 @@ func writeOptions(t *testing.T, content string) (path string) {
 	return path
 }
 
+func serialOptions(t *testing.T, device string) (path string) {
+	t.Helper()
+	return writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1"}`, device))
+}
+
+// logBuffer calls stop when the app has logged the main screen, its last value.
+type logBuffer struct {
+	bytes.Buffer
+	stop func()
+}
+
+func (b *logBuffer) Write(line []byte) (int, error) {
+	if bytes.Contains(line, []byte("main screen")) {
+		b.stop()
+	}
+	return b.Buffer.Write(line)
+}
+
 // runApp runs the app on a simulated serial port with a simulated controller
-// and returns its log. The app stops directly after it has read everything.
+// until it has read everything. It returns the log without the times and with
+// PORT as the device.
 func runApp(t *testing.T, replies shxtest.Replies) (log string, err error) {
 	t.Helper()
 	path, device := serialtest.NewPort(t)
 	shxtest.Start(t, device, replies)
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	var buffer bytes.Buffer
-	err = run(ctx, slog.New(slog.NewTextHandler(&buffer, nil)), writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1"}`, path)))
-	return buffer.String(), err
+	defer cancel()
+	buffer := logBuffer{stop: cancel}
+	handler := slog.NewTextHandler(&buffer, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	})
+	err = run(ctx, slog.New(handler), serialOptions(t, path))
+	return strings.ReplaceAll(buffer.String(), path, "PORT"), err
 }
 
+// The whole log is compared, because it must not contain other received data,
+// such as the session code.
 func TestAppLogsSystem(t *testing.T) {
 	log, err := runApp(t, shxtest.Replies{
 		Firmware:   []string{shxtest.Firmware130},
@@ -47,13 +78,38 @@ func TestAppLogsSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"baud_rate=57600 parity=none stop_bits=1", "firmware=1.30", `line1="SOLARier VULCANO SHX"`, `line2="< System  Example  >"`} {
-		if !strings.Contains(log, want) {
-			t.Errorf("log has no %s:\n%s", want, log)
-		}
+	want := `level=INFO msg="opening the serial port" device=PORT baud_rate=57600 parity=none stop_bits=1
+level=INFO msg="connected to the SHX" firmware=1.30
+level=INFO msg="main screen" line1="SOLARier VULCANO SHX" line2="< System  Example  >"
+`
+	if log != want {
+		t.Errorf("got log:\n%s\nwant:\n%s", log, want)
 	}
-	if strings.Contains(log, shxtest.Secret) {
-		t.Errorf("log contains other parameters:\n%s", log)
+}
+
+// The controller does not answer, and the app is stopped after the first request.
+func TestAppStopsDuringRead(t *testing.T) {
+	path, device := serialtest.NewPort(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var stopped time.Time
+	more := make(chan int, 1)
+	go func() {
+		request := make([]byte, 10)
+		_, _ = io.ReadFull(device, request)
+		stopped = time.Now()
+		cancel()
+		n, _ := io.ReadFull(device, request) // ends when the app closes the port
+		more <- n
+	}()
+	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path)); err != nil {
+		t.Errorf("got %v, want no error", err)
+	}
+	if n := <-more; n > 0 {
+		t.Errorf("the app sent %d bytes after the stop", n)
+	}
+	if elapsed := time.Since(stopped); elapsed > 500*time.Millisecond {
+		t.Errorf("took %v, want an immediate stop", elapsed)
 	}
 }
 
@@ -84,7 +140,7 @@ func TestAppUsesSerialOptions(t *testing.T) {
 		`parity "x"`:    {"/missing", "57600", "x", "1"},
 		`"x" stop bits`: {"/missing", "57600", "none", "x"},
 	} {
-		if err := logSystem(slog.New(slog.DiscardHandler), opts); err == nil || !strings.Contains(err.Error(), want) {
+		if err := logSystem(t.Context(), slog.New(slog.DiscardHandler), opts); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want error with %s", err, want)
 		}
 	}
