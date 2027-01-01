@@ -1,0 +1,149 @@
+package homeassistant
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"time"
+
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+)
+
+// The ID, the topics and the names in the payloads are a public interface: Home
+// Assistant and its users depend on them. There is one controller per broker.
+const (
+	id             = "shx-mqtt"
+	discoveryTopic = "homeassistant/device/" + id + "/config"
+	stateTopic     = id + "/state"
+	statusTopic    = id + "/status"
+
+	online  = "online"
+	offline = "offline"
+)
+
+const (
+	qos          = 1                // the broker confirms each message
+	maxReconnect = 30 * time.Second // the library would wait up to 10 minutes
+)
+
+// System is what the app knows about the controller.
+type System struct {
+	Model    string
+	Firmware string
+	Name     string
+}
+
+type message struct {
+	topic   string
+	payload []byte
+}
+
+// Publish connects to the broker and publishes system, again after each
+// reconnection, until ctx is done. It fails only if the first connection fails.
+//
+// It does not disconnect: the broker then sends the will when the app exits, so
+// that "offline" is always the last status. An "offline" from the app could be
+// overtaken by an "online" that the library sends again after a reconnection.
+func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System) error {
+	messages, err := system.messages()
+	if err != nil {
+		return err
+	}
+	// The handler only signals, so that all publishing happens in the loop below.
+	connected := make(chan struct{}, 1)
+	client := mqtt.NewClient(mqtt.NewClientOptions().
+		AddBroker(broker.url()).
+		SetUsername(broker.Username).
+		SetPassword(broker.Password).
+		// With a fixed ID, a new connection replaces an old one that is broken.
+		SetClientID(id).
+		SetWill(statusTopic, offline, qos, true).
+		SetProtocolVersion(4). // 3.1.1, without a second attempt with 3.1
+		SetConnectTimeout(10 * time.Second).
+		// Otherwise a stop can wait 30 s if the connection breaks at that moment.
+		SetWriteTimeout(2 * time.Second).
+		SetMaxReconnectInterval(maxReconnect).
+		SetConnectionLostHandler(func(_ mqtt.Client, err error) {
+			log.Warn("lost the connection to the MQTT broker", "error", err)
+		}).
+		SetOnConnectHandler(func(mqtt.Client) {
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+		}))
+
+	if err := wait(ctx, client.Connect()); err != nil {
+		return fmt.Errorf("connect to the MQTT broker: %w", err)
+	}
+	for {
+		select {
+		case <-connected:
+			// There is no timeout, because a slow broker can still confirm.
+			// After a failure the connection is broken, and the next one
+			// publishes again.
+			if err := publish(ctx, client, messages...); err == nil {
+				log.Info("published to Home Assistant")
+			} else if ctx.Err() == nil {
+				log.Warn("could not publish to Home Assistant", "error", err)
+			}
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+func publish(ctx context.Context, client mqtt.Client, messages ...message) error {
+	for _, m := range messages {
+		// Retained, so that Home Assistant gets them after its own restart.
+		if err := wait(ctx, client.Publish(m.topic, qos, true, m.payload)); err != nil {
+			return fmt.Errorf("publish %s: %w", m.topic, err)
+		}
+	}
+	return nil
+}
+
+func wait(ctx context.Context, token mqtt.Token) error {
+	select {
+	case <-token.Done():
+		return token.Error()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// messages returns everything to publish, in this order.
+// See https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload
+func (s System) messages() ([]message, error) {
+	type object = map[string]any
+	discovery, err := json.Marshal(object{
+		"device": object{
+			"identifiers":  []string{id},
+			"name":         "SHX",
+			"manufacturer": "SOLARier",
+			"model":        s.Model,
+			"sw_version":   s.Firmware,
+		},
+		"origin":             object{"name": "SHX MQTT"},
+		"availability_topic": statusTopic,
+		"state_topic":        stateTopic,
+		"components": object{
+			"system_name": object{
+				"platform":        "sensor",
+				"unique_id":       id + "_system_name",
+				"name":            "System name",
+				"entity_category": "diagnostic",
+				"value_template":  "{{ value_json.system_name }}",
+			},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	state, err := json.Marshal(object{"system_name": s.Name})
+	if err != nil {
+		return nil, err
+	}
+	return []message{{discoveryTopic, discovery}, {stateTopic, state}, {statusTopic, []byte(online)}}, nil
+}

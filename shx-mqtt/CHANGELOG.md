@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reads the firmware version and the two main screen lines from the SHX controller on startup (read-only) and writes them to the app log.
 - Checks for firmware 1.30 and stops with an error if the controller runs another firmware or does not answer.
 - Options `baud_rate` (default `57600`), `parity` (default `none`), and `stop_bits` (default `1`) for controllers that do not use the standard 57600 8N1 serial settings.
+- Publishes the **SHX** device (model and firmware version) with its diagnostic **System name** sensor to Home Assistant through MQTT discovery using the Supervisor's MQTT broker, and reconnects automatically if the broker connection is lost.
 
 ## 0.1.0
 

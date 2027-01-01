@@ -4,8 +4,8 @@ A Home Assistant app (formerly "add-on") that connects a SOLARier SHX heating
 controller to Home Assistant through MQTT.
 
 > **Status:** early development. On startup, the app reads the firmware version
-> and the two main screen lines from the controller and writes them to its log.
-> It does not talk to the MQTT broker yet.
+> and the two main screen lines from the controller once and publishes the
+> **SHX** device with its **System name** sensor to Home Assistant through MQTT.
 
 ## Installation
 

@@ -13,6 +13,7 @@ controller.
 | [serial-connection.md](serial-connection.md) | RS232 line parameters, cable pinout, and port setup reasons. | Changing serial setup or debugging connection issues. |
 | [telegrams.md](telegrams.md) | Telegram layout, replies, checksum, and read/retry behavior. | Working on framing, parsing, or error handling. |
 | [records.md](records.md) | Records read by the app, offsets, text encoding, and sensitive fields. | Decoding controller data or adding record fields. |
+| [mqtt.md](mqtt.md) | Broker lookup, MQTT topics and payloads, public interface, reconnect, and last will. | Changing MQTT publishing, discovery, or broker setup. |
 
 For how the test suite is organized and run, see
 [Tests in DEVELOPMENT.md](../DEVELOPMENT.md#tests).
