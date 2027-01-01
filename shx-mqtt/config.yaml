@@ -16,12 +16,14 @@ options:
   baud_rate: "57600"
   parity: none
   stop_bits: "1"
+  poll_interval: "30"
   labels: []
 schema:
   device: "device(subsystem=tty)"
   baud_rate: list(9600|19200|38400|57600|115200)
   parity: list(none|even|odd)
   stop_bits: list(1|2)
+  poll_interval: list(15|30)
   labels:
     # Not required, or else the form selects the first port for a new label.
     - port: list(X0.1|X0.2|X0.3|X0.4|X0.5|X0.6|X0.7|X0.8|X0.9|X0.10|X0.11|X0.12|X0.13|X0.14|X0.15|X0.16|Y0.1|Y0.2|Y0.3|Y0.4|Y0.5|Y0.6|Y0.7|Y0.8|X1.1|X1.2|X1.3|X1.4|X1.5|X1.6|X1.7|X1.8|X1.9|X1.10|X1.11|X1.12|X1.13|X1.14|X1.15|X1.16|Y1.1|Y1.2|Y1.3|Y1.4|Y1.5|Y1.6|Y1.7|Y1.8)?

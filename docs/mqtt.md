@@ -79,21 +79,27 @@ breaking change.
 - **Single publish loop:** the connect handler runs in another goroutine and
   only signals a channel, so `Publish` handles all publishing and owns the last
   state.
-- **Polling and state handoff:** every `30 s`, the reader checks the firmware
-  version (see [safety.md](safety.md)), reads all discovered ports, and hands a
-  complete `State` over through a channel with room for one.
-  A newer state replaces an unpublished older one, so a slow broker never
+- **Polling and state handoff:** at each tick of the app option
+  `poll_interval` (`15` or `30` seconds, default `30`), the reader checks the
+  firmware version (see [safety.md](safety.md)), reads all discovered ports, and
+  hands a complete `State` over through a channel with room for one. A newer state replaces an unpublished older one, so a slow broker never
   delays serial reads. Every poll is published even if nothing changed, which
   also corrects an old state that the MQTT library sends again after a
   reconnect.
+- **Poll interval limits:** a poll interval must be longer than `10 s`, because
+  the delay after a failure is reset by polls and not by the broker connection
+  (see [recovery.md](recovery.md)). It must also be longer than a poll, or the app
+  reads without a break. One real controller needed `12 s` for 69 telegrams. So a
+  poll of all 48 ports (49 telegrams) takes about `8.5 s` (estimated). The app
+  logs the duration of the first poll after each connection to the SHX.
 - **Publishing:** there is no publish timeout (`WriteTimeout` is `2 s` so a
   stop does not block on a broken socket). For each message, the app waits
   until the broker confirms, the client reconnects, or the app stops, because a
   slow broker can still confirm. If the connection is closed when a new state
   arrives, `Publish` stores it as the last state and waits for the next
   reconnect.
-- **Expiry:** all components set `expire_after` to `120 s` (four polls), so
-  entities turn unavailable without new state. If the broker dies with the app
+- **Expiry:** all components set `expire_after` to `120 s` (four polls, or eight
+  with a `poll_interval` of `15`), so entities turn unavailable without new state. If the broker dies with the app
   (power cut), no last will is sent and a retained `online` and state would
   otherwise stay available. Home Assistant resets the timer on every received
   state, including a retained one on broker (re)connect or MQTT reload.
@@ -123,7 +129,7 @@ breaking change.
   order. A fixed client ID (`shx-mqtt`) makes a new connection replace a broken old one.
 - **Limits:** one controller per broker (fixed ID and topics); broker details,
   main screen, names, and the list of ports are read once in each
-  [attempt](recovery.md), while port values are read every `30 s`, with one read
+  [attempt](recovery.md), while port values are read at each poll, with one read
   per port (also for the two values of a room dial). When a port is
   no longer published (e.g., after a port without a name in the SHX loses its label, or the second
   board is gone), its old entity stays in Home Assistant until deleted. Port
