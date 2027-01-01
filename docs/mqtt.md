@@ -123,7 +123,8 @@ breaking change.
   order. A fixed client ID (`shx-mqtt`) makes a new connection replace a broken old one.
 - **Limits:** one controller per broker (fixed ID and topics); broker details,
   main screen, names, and the list of ports are read once in each
-  [attempt](recovery.md), while port values are read every `30 s`. When a port is
+  [attempt](recovery.md), while port values are read every `30 s`, with one read
+  per port (also for the two values of a room dial). When a port is
   no longer published (e.g., after a port without a name in the SHX loses its label, or the second
   board is gone), its old entity stays in Home Assistant until deleted. Port
   value templates use `value_json.get('<key>')` so a missing key renders `None`
