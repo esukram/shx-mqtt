@@ -24,9 +24,11 @@ controller's RAM until the controller is restarted.
 - Writing is not implemented and cannot be triggered from the client.
 - Any firmware version other than `1.30` is rejected on each connect (also after
   a [failure](recovery.md)) and at the start of each poll, before the first port
-  read. The app then sends nothing more and stops with an error. Known gap: if the controller restarts with
-  other firmware during a poll, the remaining reads of that poll are still
-  sent, because the version is not checked before each read.
+  read. The app then sends nothing more and stops with an error. Known gap: the
+  version is not checked before each read. If the controller restarts with other
+  firmware during the reads after a connect or during a poll, and answers again
+  before the 3 attempts of a read are used up, the remaining reads are still
+  sent.
 
 ## Allow-listed reads
 
