@@ -38,7 +38,9 @@
   There is one exception: if the SHX does not answer after a power cut, old
   values can show for up to 2 minutes after each time Home Assistant connects to
   the broker or reloads MQTT.
-- If the broker connection is lost later, the app reconnects by itself.
+- If the broker connection is lost later, the app reconnects by itself. If that
+  fails, the app log shows the reason. If the broker login has changed, restart
+  the app to load the current one.
 - Because the MQTT messages are retained, the **SHX** device stays in Home
   Assistant after you uninstall the app until you delete it there. When a port
   is no longer published (for example, after removing the label of a port with
