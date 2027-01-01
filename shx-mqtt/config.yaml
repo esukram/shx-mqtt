@@ -1,6 +1,6 @@
 # https://contributors.home-assistant.io/apps/reference/configuration/
 name: SHX MQTT
-version: "0.6.0-rc.1"
+version: "0.6.0"
 slug: shx-mqtt
 description: Connects a SOLARier SHX heating controller to Home Assistant via MQTT
 url: "https://github.com/esukram/shx-mqtt"

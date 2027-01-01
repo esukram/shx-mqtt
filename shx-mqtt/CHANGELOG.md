@@ -5,9 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-## 0.6.0-rc.1
+## 0.6.0
 
-Released on 2027-01-01. Release candidate to test the custom AppArmor profile and the `labels` option (which now lists the ports with a name in the SHX) before the final version. If entities stay **unavailable** or the `labels` list stays empty after updating, please report it in a GitHub issue with the app log.
+Released on 2027-01-01. The `labels` option now lists the ports that have a name in the SHX, and the app runs with its own AppArmor profile, raising its security rating to 8.
 
 ### Added
 
