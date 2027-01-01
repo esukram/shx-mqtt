@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.6.0-rc.1
+
+Released on 2027-01-01. Release candidate to test the custom AppArmor profile and the `labels` option (which now lists the ports with a name in the SHX) before the final version. If entities stay **unavailable** or the `labels` list stays empty after updating, please report it in a GitHub issue with the app log.
+
 ### Added
 
 - Automatically lists every supported port that has a name in the SHX in the `labels` option after connecting to the controller, with its controller name in a new `shx_name` field (the controller does not send its built-in names, so those entries show only the port). The app keeps `shx_name` current and never changes `name`. Reload the configuration page after the first connection to see the list.
