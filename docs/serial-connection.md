@@ -31,8 +31,8 @@ Implemented in
   non-blocking mode for deadlines, and raw mode passes binary telegrams
   unchanged without echo, flow control, or byte translation.
 - **Settings check:** the app compares the line settings the driver reports
-  with the requested ones and stops with an error before sending anything if
-  they differ.
+  with the requested ones. If they differ, it sends nothing and
+  [tries again](recovery.md).
 - **`VMIN = 1`:** makes reads wait for at least one byte until the deadline
   instead of returning `io.EOF` when no data is buffered.
 - **Exclusive access:** `flock` and `TIOCEXCL` stop programs that try to open

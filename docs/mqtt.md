@@ -8,14 +8,15 @@ handles reconnects and stops. Back to [index.md](index.md).
 Implemented in
 [`shx-mqtt/internal/homeassistant/broker.go`](../shx-mqtt/internal/homeassistant/broker.go):
 
-- At startup, the app requests `GET /services/mqtt` (10 s timeout) from the
-  Supervisor to get the broker host, port, TLS flag (`ssl`), username, and
-  password.
+- In each [attempt](recovery.md), the app requests `GET /services/mqtt` (10 s
+  timeout) from the Supervisor to get the broker host, port, TLS flag (`ssl`),
+  username, and password.
 - If `SUPERVISOR_SOCKET` is set and that file exists (the Supervisor sets it to
   `/run/supervisor/api/supervisor.sock`), the app sends the request over that
   Unix socket without a token, because each app has its own socket that
-  identifies it. If the request over the socket fails, the app stops with an
-  error and does not try TCP.
+  identifies it. If the request over the socket fails, the attempt fails without
+  trying TCP, and the app tries again after a delay. Each attempt checks again
+  whether the socket file exists.
 - Otherwise, the app calls `http://supervisor/services/mqtt` over TCP with
   `Authorization: Bearer $SUPERVISOR_TOKEN`, so older Supervisor versions keep
   working.
@@ -56,8 +57,9 @@ breaking change.
 - **Single publish loop:** the connect handler runs in another goroutine and
   only signals a channel, so `Publish` handles all publishing and owns the last
   state.
-- **Polling and state handoff:** the reader reads all discovered ports every
-  `30 s` and hands a complete `State` over through a channel with room for one.
+- **Polling and state handoff:** every `30 s`, the reader checks the firmware
+  version (see [safety.md](safety.md)), reads all discovered ports, and hands a
+  complete `State` over through a channel with room for one.
   A newer state replaces an unpublished older one, so a slow broker never
   delays serial reads. Every poll is published even if nothing changed, which
   also corrects an old state that the MQTT library sends again after a
@@ -74,22 +76,33 @@ breaking change.
   otherwise stay available. Home Assistant resets the timer on every received
   state, including a retained one on broker (re)connect or MQTT reload.
 - **Last will and stop:** the last will is `offline` on `shx-mqtt/status`
-  (QoS `1`, retained). On stop, or when a serial read fails and exits the app,
-  the app exits without sending MQTT `DISCONNECT` — do not add a clean
-  disconnect. The broker sees the closed connection and sends the last will, so
-  `offline` is always the last status. An `offline` from the app could be
-  overtaken by an old `online`: after a reconnect, the library reports
-  unconfirmed messages as confirmed and sends them again in any order.
+  (QoS `1`, retained). On stop, or when a poll fails, the app closes the
+  connection without sending MQTT `DISCONNECT` — do not add a clean disconnect.
+  The broker sees the closed connection and sends the last will, so `offline` is
+  always the last status. An `offline` from the app could be overtaken by an old
+  `online`: after a reconnect, the library reports unconfirmed messages as
+  confirmed and sends them again in any order.
+- **Closing without `DISCONNECT`:** the library has no function for this, and its
+  `Disconnect` sends one. So the app opens the network connection itself
+  (`dial`) and binds it to a context. When the context is done, the connection is
+  closed, nothing more can be written to it, and no new one can be opened. Only
+  then the app calls `Disconnect`, so that the library stops trying to connect.
+  Its goroutines can run a little longer, but without a connection. So an old
+  client cannot reconnect in the background and take the client ID from
+  the client of the next attempt.
+- **Known gap:** if the broker dies without sending the last will (power cut) and
+  the SHX is not available afterwards, a retained `online` stays on the broker
+  until the SHX answers again, and only the expiry above applies.
 - **Connection and reconnect:** the protocol version is fixed to MQTT 3.1.1 (no
   3.1 fallback), so the `10 s` connect timeout applies to the whole first
-  connection; failure stops the app with an error. Later disconnects reconnect
-  automatically (backoff capped at `30 s`, instead of the library's 10-minute
-  default) and publish discovery, the last state, and `online` in that order. A
-  fixed client ID (`shx-mqtt`) makes a new connection replace a broken old one.
+  connection; its failure ends the [attempt](recovery.md). Later disconnects
+  reconnect automatically (backoff capped at `30 s`, instead of the library's
+  10-minute default) and publish discovery, the last state, and `online` in that
+  order. A fixed client ID (`shx-mqtt`) makes a new connection replace a broken old one.
 - **Limits:** one controller per broker (fixed ID and topics); broker details,
-  main screen, names, labels, and the list of ports are read once at startup,
-  while port values are read every `30 s`. When a port is no longer published
-  (e.g., after a port without a name in the SHX loses its label, or the second
+  main screen, names, and the list of ports are read once in each
+  [attempt](recovery.md), while port values are read every `30 s`. When a port is
+  no longer published (e.g., after a port without a name in the SHX loses its label, or the second
   board is gone), its old entity stays in Home Assistant until deleted. Port
   value templates use `value_json.get('<key>')` so a missing key renders `None`
   (unknown), whereas `value_json.<key>` renders an empty string that Home

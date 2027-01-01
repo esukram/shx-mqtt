@@ -28,7 +28,8 @@ podman build -t shx-mqtt shx-mqtt
   and serial port handling with a pseudo terminal
   ([`shx-mqtt/internal/serial/serial_test.go`](shx-mqtt/internal/serial/serial_test.go)).
 - **Integration:** the whole app connected through a pseudo terminal to a
-  simulated controller, an in-process MQTT broker, and a simulated Supervisor
+  simulated controller, an in-process MQTT broker, and a simulated Supervisor,
+  including outages of each of them
   ([`shx-mqtt/cmd/shx-mqtt/main_test.go`](shx-mqtt/cmd/shx-mqtt/main_test.go)).
 
 ## Release

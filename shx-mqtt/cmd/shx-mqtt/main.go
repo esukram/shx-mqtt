@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,6 +28,12 @@ const supervisorURL = "http://supervisor"
 // of two boards takes about 6 seconds.
 const pollInterval = 30 * time.Second
 
+// The delay before the next attempt after a failure. It doubles each time.
+const (
+	minDelay = time.Second
+	maxDelay = time.Minute
+)
+
 // version is set at build time through -ldflags.
 var version = "dev"
 
@@ -35,28 +42,61 @@ func main() {
 	defer stop()
 
 	slog.Info("starting shx-mqtt", "version", version)
-	if err := run(ctx, slog.Default(), optionsPath, supervisorURL, time.Tick(pollInterval)); err != nil {
+	if err := run(ctx, slog.Default(), optionsPath, supervisorURL, time.Tick(pollInterval), time.After); err != nil {
 		slog.Error("shx-mqtt failed", "error", err)
 		os.Exit(1)
 	}
 	slog.Info("stopping shx-mqtt")
 }
 
-// run publishes the ports of the controller until ctx is done or a read fails.
-// It reads them at the start and at each tick.
-func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL string, ticks <-chan time.Time) error {
-	err := connect(ctx, log, optionsPath, supervisorURL, ticks)
-	if ctx.Err() != nil {
-		return nil // stopped, which is not an error
-	}
-	return err
-}
-
-func connect(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL string, ticks <-chan time.Time) error {
+// run publishes the ports of the controller until ctx is done. It reads them at
+// the start and at each tick. After a failure, it waits with after and starts
+// again from the beginning. It fails only if another attempt cannot help or is
+// not safe: the options are invalid or the firmware is not supported.
+func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL string, ticks <-chan time.Time, after func(time.Duration) <-chan time.Time) error {
 	opts, err := readOptions(optionsPath)
 	if err != nil {
 		return err
 	}
+	delay := minDelay
+	stable := func() {
+		if delay > minDelay {
+			log.Info("the connection is stable again")
+		}
+		delay = minDelay
+	}
+	for {
+		err := connect(ctx, log, opts, supervisorURL, ticks, stable)
+		if ctx.Err() != nil {
+			return nil // stopped, which is not an error
+		}
+		if errors.Is(err, shx.ErrUnsupportedFirmware) || errors.Is(err, serial.ErrUnsupportedConfig) {
+			return err
+		}
+		message := "connection failed, trying again after the delay"
+		if errors.Is(err, shx.ErrNoReply) {
+			// Wrong options look the same as a controller that is switched off.
+			message = "the SHX does not answer, trying again after the delay; check that it is switched on, " +
+				"its cable, and the options device, baud_rate, parity and stop_bits"
+		}
+		log.Warn(message, "error", err, "delay", delay)
+		select {
+		case <-after(delay):
+		case <-ctx.Done():
+			return nil
+		}
+		delay = min(2*delay, maxDelay)
+	}
+}
+
+// connect opens the port and publishes until ctx is done or something fails. It
+// calls stable when the connection has worked for a while. When it returns, the
+// port is closed and the polling has ended.
+func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL string, ticks <-chan time.Time, stable func()) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	var polling sync.WaitGroup
+	defer polling.Wait()
+	defer stop(nil)
 	conn, err := openPort(log, opts)
 	if err != nil {
 		return err
@@ -84,10 +124,9 @@ func connect(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL s
 
 	states := make(chan homeassistant.State, 1)
 	states <- state
-	// A failed read ends the app, so that the values become unavailable.
-	ctx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	go func() { stop(poll(ctx, ports, ticks, states)) }()
+	// A failed poll ends the connection to the broker, so that the values become
+	// unavailable.
+	polling.Go(func() { stop(poll(ctx, client, ports, ticks, states, stable)) })
 	err = homeassistant.Publish(ctx, log, broker, system, states)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
