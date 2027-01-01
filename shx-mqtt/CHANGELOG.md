@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - When a port is no longer published (for example, when a port without a name in the SHX loses its label or the second board is removed), its old entity now becomes **unknown** instead of keeping its last value.
 - Entities now become **unavailable** after 2 minutes without a new state instead of staying on old values indefinitely if the app cannot start again after a power cut; an old retained state still shows for up to 2 minutes each time Home Assistant connects to the broker or reloads MQTT.
+- The app now checks the firmware version of the SHX before every update of the port values, not only at startup. If the SHX runs another firmware than 1.30, for example after an update, the app stops with an error and all entities become **unavailable**.
 
 ## 0.3.0
 

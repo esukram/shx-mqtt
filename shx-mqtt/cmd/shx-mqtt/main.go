@@ -42,8 +42,8 @@ func main() {
 	slog.Info("stopping shx-mqtt")
 }
 
-// run publishes the ports of the controller until ctx is done or a read fails.
-// It reads them at the start and at each tick.
+// run publishes the ports of the controller until ctx is done, a read fails or
+// the firmware is not supported. It reads them at the start and at each tick.
 func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL string, ticks <-chan time.Time) error {
 	err := connect(ctx, log, optionsPath, supervisorURL, ticks)
 	if ctx.Err() != nil {
@@ -84,10 +84,10 @@ func connect(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL s
 
 	states := make(chan homeassistant.State, 1)
 	states <- state
-	// A failed read ends the app, so that the values become unavailable.
+	// A failed poll ends the app, so that the values become unavailable.
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	go func() { stop(poll(ctx, ports, ticks, states)) }()
+	go func() { stop(poll(ctx, client, ports, ticks, states)) }()
 	err = homeassistant.Publish(ctx, log, broker, system, states)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)

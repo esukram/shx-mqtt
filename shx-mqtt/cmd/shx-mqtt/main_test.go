@@ -65,7 +65,8 @@ const (
 // system is what a controller with the supported firmware and this number of
 // boards replies. All terminals that are not in used are without a name. The
 // simulator fails the test if the app reads the terminals of a missing board.
-func system(boards int, used records) shxtest.Replies {
+// Polls are the replies to the firmware requests after the one at the start.
+func system(boards int, used records, polls ...string) shxtest.Replies {
 	all := records{{Type: 0x0f, Index: 1}: {string([]byte{byte(boards - 1)}) + "xxxxxx"}}
 	for board := range boards {
 		for number := 1; number <= 16; number++ {
@@ -77,7 +78,7 @@ func system(boards int, used records) shxtest.Replies {
 	}
 	maps.Copy(all, used)
 	return shxtest.Replies{
-		Firmware:   []string{shxtest.Firmware130},
+		Firmware:   append([]string{shxtest.Firmware130}, polls...),
 		Parameters: []string{shxtest.Parameters("SOLARier VULCANO SHX", "< System  Example  >")},
 		Records:    all,
 	}
@@ -287,7 +288,7 @@ func TestAppPublishesPorts(t *testing.T) {
 		name(113):    {shxtest.Name("Puffer")},
 		name(123):    {shxtest.Name("Raum")},
 		name(125):    {shxtest.Name("Wand")},
-	}), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")),
+	}, shxtest.Firmware130), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")),
 		`[{"port": "Y0.1", "name": "Solar"}, {"port": "X0.16", "name": "Keller"}, {"port": "Y0.2", "name": "Ventil"}, {"port": "X1.2", "name": "Bad"}]`)
 
 	const celsius = `"device_class":"temperature",`
@@ -335,7 +336,7 @@ func TestAppPublishesLastStateAfterReconnect(t *testing.T) {
 	broker := startBroker(t)
 	app := startApp(t, system(1, records{
 		output(0, 1): {shxtest.Output(47, 100, 100, 0), shxtest.Output(47, 100, 100, 100)},
-	}), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")), `[{"port": "Y1.1", "name": "Missing"}]`)
+	}, shxtest.Firmware130), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")), `[{"port": "Y1.1", "name": "Missing"}]`)
 	discovery := discoveryMessage(onOffComponent("y0_1", "Y0.1"))
 	broker.expect(t, discovery, stateMessage(`,"y0_1":"OFF"`), onlineMessage)
 	app.log.waitFor(t, "published")
@@ -352,14 +353,38 @@ func TestAppPublishesLastStateAfterReconnect(t *testing.T) {
 // The app ends when the controller does not answer any more, so that the values
 // become unavailable in Home Assistant.
 func TestAppFailsWhenControllerIsLost(t *testing.T) {
+	for name, test := range map[string]struct {
+		output string
+		polls  []string
+		want   string
+	}{
+		"before a poll": {shxtest.Unexpected, []string{"", "", ""}, "read firmware version: no valid reply"},
+		"during a poll": {"", []string{shxtest.Firmware130}, "read output record 0: no valid reply"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			expectFailedPoll(t, test.output, test.polls, test.want)
+		})
+	}
+}
+
+// The reads are only known to be safe for the supported firmware.
+func TestAppFailsWhenFirmwareChanges(t *testing.T) {
+	expectFailedPoll(t, shxtest.Unexpected, []string{firmware120}, "firmware version 1.20 is not supported, only 1.30")
+}
+
+// expectFailedPoll starts the app with the port Y0.1 and polls once. OutputEntry
+// is what the port replies at the poll, and polls are the firmware replies. The
+// app must end with the error want.
+func expectFailedPoll(t *testing.T, outputEntry string, polls []string, want string) {
+	t.Helper()
 	broker := startBroker(t)
 	app := startApp(t, system(1, records{
-		output(0, 1): {shxtest.Output(47, 100, 100, 0), ""},
-	}), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")), `[]`)
+		output(0, 1): {shxtest.Output(47, 100, 100, 0), outputEntry},
+	}, polls...), startSupervisor(t, http.StatusOK, brokerReply(broker.address, "secret")), `[]`)
 	broker.expect(t, discoveryMessage(onOffComponent("y0_1", "Y0.1")), stateMessage(`,"y0_1":"OFF"`), onlineMessage)
 	app.poll <- time.Time{}
-	if err := <-app.done; err == nil || !strings.Contains(err.Error(), "read output record 0: no valid reply") {
-		t.Errorf("got %v, want no valid reply", err)
+	if err := <-app.done; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("got %v, want %s", err, want)
 	}
 	broker.drop(t)
 	broker.expect(t, offlineMessage)

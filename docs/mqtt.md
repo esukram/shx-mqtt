@@ -47,8 +47,9 @@ breaking change.
 - **Single publish loop:** the connect handler runs in another goroutine and
   only signals a channel, so `Publish` handles all publishing and owns the last
   state.
-- **Polling and state handoff:** the reader reads all discovered ports every
-  `30 s` and hands a complete `State` over through a channel with room for one.
+- **Polling and state handoff:** every `30 s`, the reader checks the firmware
+  version (see [safety.md](safety.md)), reads all discovered ports, and hands a
+  complete `State` over through a channel with room for one.
   A newer state replaces an unpublished older one, so a slow broker never
   delays serial reads. Every poll is published even if nothing changed, which
   also corrects an old state that the MQTT library sends again after a
@@ -65,7 +66,7 @@ breaking change.
   otherwise stay available. Home Assistant resets the timer on every received
   state, including a retained one on broker (re)connect or MQTT reload.
 - **Last will and stop:** the last will is `offline` on `shx-mqtt/status`
-  (QoS `1`, retained). On stop, or when a serial read fails and exits the app,
+  (QoS `1`, retained). On stop, or when a poll fails and ends the app,
   the app exits without sending MQTT `DISCONNECT` — do not add a clean
   disconnect. The broker sees the closed connection and sends the last will, so
   `offline` is always the last status. An `offline` from the app could be

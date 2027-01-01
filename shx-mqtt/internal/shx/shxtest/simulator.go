@@ -21,6 +21,10 @@ const (
 // Firmware130 is the reply of a controller with firmware 1.30.
 const Firmware130 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x1e\x82"
 
+// Unexpected is an entry of a record that the app must not read any more: the
+// test fails if it does.
+const Unexpected = "unexpected"
+
 // Replies are what the simulator sends. Firmware and Parameters are raw bytes:
 // one entry for each expected request, in this order. An empty entry means no
 // reply.
@@ -151,8 +155,11 @@ func (r *Replies) record(request string) (string, error) {
 	if len(entries) > 1 {
 		r.Records[record] = entries[1:]
 	}
-	if data == "" {
+	switch data {
+	case "":
 		return "", nil
+	case Unexpected:
+		return "", errors.New("unexpected request")
 	}
 	length := string([]byte{0, byte(len(data) + 6)})
 	return addChecksum("\x7f\x7f" + length + request[4:9] + data), nil

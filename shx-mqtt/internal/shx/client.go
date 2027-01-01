@@ -50,22 +50,31 @@ type Client struct {
 	version Version
 }
 
-// Connect reads the firmware version and fails if it is not supported. So no
-// other request can reach an unknown firmware.
+// Connect returns a client after a successful CheckFirmware.
 func Connect(port Port) (*Client, error) {
 	c := &Client{port: port}
-	data, err := c.read(readFirmwareVersion)
-	if err != nil {
+	if err := c.CheckFirmware(); err != nil {
 		return nil, err
-	}
-	c.version = Version{Major: data[0], Minor: data[1]}
-	if c.version != supportedVersion {
-		return nil, fmt.Errorf("firmware version %s is not supported, only %s", c.version, supportedVersion)
 	}
 	return c, nil
 }
 
-// FirmwareVersion returns the version that Connect has read.
+// CheckFirmware reads the firmware version and fails if it is not supported.
+// Call it again before later reads, because the controller can restart with
+// other firmware. After an error, do not use the client any more.
+func (c *Client) CheckFirmware() error {
+	data, err := c.read(readFirmwareVersion)
+	if err != nil {
+		return err
+	}
+	c.version = Version{Major: data[0], Minor: data[1]}
+	if c.version != supportedVersion {
+		return fmt.Errorf("firmware version %s is not supported, only %s", c.version, supportedVersion)
+	}
+	return nil
+}
+
+// FirmwareVersion returns the version that CheckFirmware has read last.
 func (c *Client) FirmwareVersion() Version {
 	return c.version
 }
