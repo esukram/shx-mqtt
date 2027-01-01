@@ -25,6 +25,56 @@ func TestRequestsAreValidReads(t *testing.T) {
 	}
 }
 
+// The allowed records are written out again here, so that a mistake in
+// readRecord makes the test fail.
+func TestReadRecordAllowsOnlySafeRecords(t *testing.T) {
+	type record struct{ recordType, index int }
+	safe := map[record]bool{{0x0f, 1}: true}
+	for i := range 32 {
+		safe[record{0x0a, i}] = true
+	}
+	for i := range 8 {
+		safe[record{0x09, i}] = true
+		safe[record{0x09, 12 + i}] = true
+	}
+	for i := range 150 {
+		safe[record{0x15, i}] = true
+	}
+	indexes := []int{-1 << 16, -256, 1 << 16, 1<<16 + 1, 1<<32 + 1}
+	for i := -20; i <= 600; i++ {
+		indexes = append(indexes, i)
+	}
+	for recordType := range 256 {
+		for _, index := range indexes {
+			r, err := readRecord(byte(recordType), index)
+			if safe[record{recordType, index}] {
+				want := string([]byte{0x7f, 0x7f, 0, 6, 0x4c, byte(recordType), 0, byte(index), 0})
+				if err != nil || len(r.telegram) != 10 || r.telegram[:9] != want {
+					t.Errorf("type %#02x, index %d: got % x, %v", recordType, index, r.telegram, err)
+				}
+			} else if err == nil || r.telegram != "" {
+				t.Errorf("type %#02x, index %d: got % x, want an error", recordType, index, r.telegram)
+			}
+		}
+	}
+}
+
+func TestReadRecordTelegrams(t *testing.T) {
+	for want, record := range map[string]struct {
+		recordType byte
+		index      int
+	}{
+		"\x7f\x7f\x00\x06\x4c\x0a\x00\x13\x00\x6e": {inputRecord, 19},  // X1.4
+		"\x7f\x7f\x00\x06\x4c\x09\x00\x13\x00\x6d": {outputRecord, 19}, // Y1.8
+		"\x7f\x7f\x00\x06\x4c\x0f\x00\x01\x00\x61": {boardRecord, 1},
+		"\x7f\x7f\x00\x06\x4c\x15\x00\x18\x00\x7e": {nameRecord, 24},
+	} {
+		if r, err := readRecord(record.recordType, record.index); err != nil || r.telegram != want {
+			t.Errorf("got % x, %v, want % x", r.telegram, err, want)
+		}
+	}
+}
+
 func TestFindReply(t *testing.T) {
 	badChecksum := firmwareReply[:len(firmwareReply)-1] + "\x83"
 	tests := map[string]struct {

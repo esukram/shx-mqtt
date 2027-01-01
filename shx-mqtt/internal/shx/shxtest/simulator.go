@@ -3,14 +3,16 @@ package shxtest
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"testing"
 	"time"
 )
 
-// The only telegrams that the simulator accepts. They are written out here and
-// not taken from package shx, so that a mistake there makes the tests fail.
+// The telegrams that the simulator accepts, besides those for Records. They are
+// written out here and not taken from package shx, so that a mistake there makes
+// the tests fail.
 const (
 	firmwareRequest   = "\x7f\x7f\x00\x06\x4c\x10\x00\x00\x00\x61"
 	parametersRequest = "\x7f\x7f\x00\x06\x4c\x0d\x00\x00\x00\x5e"
@@ -19,11 +21,37 @@ const (
 // Firmware130 is the reply of a controller with firmware 1.30.
 const Firmware130 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x1e\x82"
 
-// Replies are the raw bytes that the simulator sends: one entry for each
-// expected request, in this order. An empty entry means no reply.
+// Replies are what the simulator sends. Firmware and Parameters are raw bytes:
+// one entry for each expected request, in this order. An empty entry means no
+// reply.
 type Replies struct {
 	Firmware   []string
 	Parameters []string
+	// Records are the data of other records. Each can be read in any order and
+	// any number of times.
+	Records map[Record]string
+}
+
+// Record identifies a record of the controller.
+type Record struct {
+	Type  byte
+	Index int
+}
+
+// safe reports whether the real controller can read the record without damage.
+// These limits are not taken from package shx, like the telegrams above.
+func (r Record) safe() bool {
+	switch r.Type {
+	case 0x0a: // X0.1 to X1.16
+		return r.Index <= 31
+	case 0x09: // Y0.1 to Y0.8 and Y1.1 to Y1.8
+		return r.Index <= 7 || r.Index >= 12 && r.Index <= 19
+	case 0x0f: // the second board
+		return r.Index == 1
+	case 0x15: // custom names
+		return r.Index <= 149
+	}
+	return false
 }
 
 // Parameters returns a general parameters reply with the main screen lines. All
@@ -33,12 +61,15 @@ func Parameters(line1, line2 string) string {
 	data := bytes.Repeat([]byte("x"), 202)
 	copy(data[116:136], fmt.Sprintf("%-20s", line1))
 	copy(data[136:156], fmt.Sprintf("%-20s", line2))
-	telegram := append([]byte("\x7f\x7f\x00\xd0\x4c\x0d\x00\x00\x00"), data...)
+	return addChecksum("\x7f\x7f\x00\xd0\x4c\x0d\x00\x00\x00" + string(data))
+}
+
+func addChecksum(telegram string) string {
 	sum := 1
-	for _, b := range telegram {
+	for _, b := range []byte(telegram) {
 		sum += int(b)
 	}
-	return string(append(telegram, byte(sum)))
+	return telegram + string([]byte{byte(sum)})
 }
 
 // Start answers the requests on conn until the other side closes the
@@ -66,6 +97,39 @@ func Start(t testing.TB, conn io.ReadWriteCloser, replies Replies) {
 	})
 }
 
+// next returns the reply to request.
+func (r *Replies) next(request string) (string, error) {
+	var queue *[]string
+	switch request {
+	case firmwareRequest:
+		queue = &r.Firmware
+	case parametersRequest:
+		queue = &r.Parameters
+	default:
+		return r.record(request)
+	}
+	if len(*queue) == 0 {
+		return "", errors.New("unexpected request")
+	}
+	reply := (*queue)[0]
+	*queue = (*queue)[1:]
+	return reply, nil
+}
+
+func (r *Replies) record(request string) (string, error) {
+	record := Record{Type: request[5], Index: int(request[6])<<8 | int(request[7])}
+	valid := addChecksum("\x7f\x7f\x00\x06\x4c" + request[5:8] + "\x00")
+	if request != valid || !record.safe() {
+		return "", errors.New("FORBIDDEN telegram")
+	}
+	data, ok := r.Records[record]
+	if !ok {
+		return "", errors.New("unexpected request")
+	}
+	length := string([]byte{0, byte(len(data) + 6)})
+	return addChecksum("\x7f\x7f" + length + request[4:9] + data), nil
+}
+
 func serve(t testing.TB, conn io.ReadWriter, replies *Replies) {
 	for {
 		request := make([]byte, len(firmwareRequest))
@@ -75,22 +139,11 @@ func serve(t testing.TB, conn io.ReadWriter, replies *Replies) {
 			}
 			return
 		}
-		var queue *[]string
-		switch string(request) {
-		case firmwareRequest:
-			queue = &replies.Firmware
-		case parametersRequest:
-			queue = &replies.Parameters
-		default:
-			t.Errorf("simulator: FORBIDDEN telegram % x", request)
+		reply, err := replies.next(string(request))
+		if err != nil {
+			t.Errorf("simulator: %v % x", err, request)
 			return
 		}
-		if len(*queue) == 0 {
-			t.Errorf("simulator: unexpected request % x", request)
-			return
-		}
-		reply := (*queue)[0]
-		*queue = (*queue)[1:]
 		// Byte by byte, as on a serial line.
 		for i := range len(reply) {
 			if _, err := io.WriteString(conn, reply[i:i+1]); err != nil {
