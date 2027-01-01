@@ -59,6 +59,11 @@ breaking change.
   slow broker can still confirm. If the connection is closed when a new state
   arrives, `Publish` stores it as the last state and waits for the next
   reconnect.
+- **Expiry:** all components set `expire_after` to `120 s` (four polls), so
+  entities turn unavailable without new state. If the broker dies with the app
+  (power cut), no last will is sent and a retained `online` and state would
+  otherwise stay available. Home Assistant resets the timer on every received
+  state, including a retained one on broker (re)connect or MQTT reload.
 - **Last will and stop:** the last will is `offline` on `shx-mqtt/status`
   (QoS `1`, retained). On stop, or when a serial read fails and exits the app,
   the app exits without sending MQTT `DISCONNECT` — do not add a clean
@@ -74,8 +79,12 @@ breaking change.
   fixed client ID (`shx-mqtt`) makes a new connection replace a broken old one.
 - **Limits:** one controller per broker (fixed ID and topics); broker details,
   main screen, names, labels, and the list of ports are read once at startup,
-  while port values are read every `30 s`. Removing a label or port leaves its
-  old entity in Home Assistant until the user deletes it.
+  while port values are read every `30 s`. When a port is no longer published
+  (e.g., after a port without a name in the SHX loses its label, or the second
+  board is gone), its old entity stays in Home Assistant until deleted. Port
+  value templates use `value_json.get('<key>')` so a missing key renders `None`
+  (unknown), whereas `value_json.<key>` renders an empty string that Home
+  Assistant ignores, keeping the last value.
 
 ## Sensitive data
 

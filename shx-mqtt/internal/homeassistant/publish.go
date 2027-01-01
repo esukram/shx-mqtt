@@ -25,6 +25,10 @@ const (
 const (
 	qos          = 1                // the broker confirms each message
 	maxReconnect = 30 * time.Second // the library would wait up to 10 minutes
+
+	// Seconds without a state update before entities become unavailable.
+	// Guards against a retained "online" and state left after a power cut.
+	expireAfter = 120
 )
 
 // System is what the app knows about the controller.
@@ -157,6 +161,7 @@ func (s System) discovery() message {
 			"unique_id":       id + "_system_name",
 			"name":            "System name",
 			"entity_category": "diagnostic",
+			"expire_after":    expireAfter,
 			"value_template":  "{{ value_json.system_name }}",
 		},
 	}
@@ -180,10 +185,13 @@ func (s System) discovery() message {
 
 func (e Entity) component() object {
 	c := object{
-		"platform":       "sensor",
-		"unique_id":      id + "_" + e.Key,
-		"name":           e.Name,
-		"value_template": "{{ value_json." + e.Key + " }}",
+		"platform":     "sensor",
+		"unique_id":    id + "_" + e.Key,
+		"name":         e.Name,
+		"expire_after": expireAfter,
+		// get() renders "None" (unknown) when a port is no longer published;
+		// dot access renders "" and Home Assistant keeps the last value.
+		"value_template": "{{ value_json.get('" + e.Key + "') }}",
 	}
 	switch e.Kind {
 	case OnOff:

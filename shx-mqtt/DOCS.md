@@ -16,8 +16,8 @@
   the main screen and the inputs and outputs of the base board (and of the
   second board if there is one), connects to the MQTT broker, and reads the
   port values every 30 seconds.
-- Names, labels, and the list of ports are read only when the app starts.
-  Restart the app after changing them.
+- Names, labels, and the port list and types are only read on startup; restart
+  the app for changes to take effect.
 - If the controller does not answer 3 attempts of a read, runs another firmware
   version, or no MQTT broker is available at startup, the app stops with an
   error and all entities become **unavailable**.
@@ -26,14 +26,17 @@
   it, the app stays stopped until someone starts it. With it on, Home Assistant
   tries 5 times and then gives up, so after a longer outage a manual start is
   still needed.
-- Entities become **unavailable** when the app stops or loses the broker.
-  Because the app stops when the SHX does not answer, being available means
-  that the broker is connected and the last reads worked.
+- Entities turn **unavailable** if the app stops or loses the broker. Because
+  the app exits when the SHX fails to answer, available entities mean the
+  broker is connected and recent reads succeeded. If the app cannot start again
+  after a power cut, old values can show for up to 2 minutes after each time
+  Home Assistant connects to the broker or reloads MQTT.
 - If the broker connection is lost later, the app reconnects by itself.
 - Because the MQTT messages are retained, the **SHX** device stays in Home
-  Assistant after you uninstall the app until you delete it there. When you
-  remove a label or a port, its old entity also stays in Home Assistant as
-  **unavailable** or **unknown** until you delete it.
+  Assistant after you uninstall the app until you delete it there. When a port
+  is no longer published (for example, after removing the label of a port with
+  no name in the SHX, or removing the second board), its old entity also stays
+  in Home Assistant as **unavailable** or **unknown** until you delete it.
 
 ## Entities
 
