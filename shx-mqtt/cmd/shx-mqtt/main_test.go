@@ -240,7 +240,7 @@ func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels strin
 // discoveryMessage returns the discovery message with the components of ports.
 func discoveryMessage(ports ...string) string {
 	return `homeassistant/device/shx-mqtt/config {"availability_topic":"shx-mqtt/status",` +
-		`"components":{"system_name":{"entity_category":"diagnostic","name":"System name","platform":"sensor",` +
+		`"components":{"system_name":{"entity_category":"diagnostic","expire_after":120,"name":"System name","platform":"sensor",` +
 		`"unique_id":"shx-mqtt_system_name","value_template":"{{ value_json.system_name }}"}` + strings.Join(append([]string{""}, ports...), ",") + `},` +
 		`"device":{"identifiers":["shx-mqtt"],"manufacturer":"SOLARier","model":"SOLARier VULCANO SHX","name":"SHX","sw_version":"1.30"},` +
 		`"origin":{"name":"SHX MQTT"},"state_topic":"shx-mqtt/state"}`
@@ -257,17 +257,17 @@ const (
 )
 
 func onOffComponent(key, name string) string {
-	return fmt.Sprintf(`"%[1]s":{"name":%[2]q,"platform":"binary_sensor","unique_id":"shx-mqtt_%[1]s","value_template":"{{ value_json.%[1]s }}"}`, key, name)
+	return fmt.Sprintf(`"%[1]s":{"expire_after":120,"name":%[2]q,"platform":"binary_sensor","unique_id":"shx-mqtt_%[1]s","value_template":"{{ value_json.get('%[1]s') }}"}`, key, name)
 }
 
 func dialComponent(key, name string) string {
-	return fmt.Sprintf(`"%[1]s":{"device_class":"enum","name":%[2]q,"options":["Auto","Day","Night","Off"],"platform":"sensor",`+
-		`"unique_id":"shx-mqtt_%[1]s","value_template":"{{ value_json.%[1]s }}"}`, key, name)
+	return fmt.Sprintf(`"%[1]s":{"device_class":"enum","expire_after":120,"name":%[2]q,"options":["Auto","Day","Night","Off"],"platform":"sensor",`+
+		`"unique_id":"shx-mqtt_%[1]s","value_template":"{{ value_json.get('%[1]s') }}"}`, key, name)
 }
 
 func sensorComponent(key, name, attributes, unit string) string {
-	return fmt.Sprintf(`"%[1]s":{%[3]s"name":%[2]q,"platform":"sensor","state_class":"measurement","unique_id":"shx-mqtt_%[1]s",`+
-		`"unit_of_measurement":%[4]q,"value_template":"{{ value_json.%[1]s }}"}`, key, name, attributes, unit)
+	return fmt.Sprintf(`"%[1]s":{%[3]s"expire_after":120,"name":%[2]q,"platform":"sensor","state_class":"measurement","unique_id":"shx-mqtt_%[1]s",`+
+		`"unit_of_measurement":%[4]q,"value_template":"{{ value_json.get('%[1]s') }}"}`, key, name, attributes, unit)
 }
 
 // The whole log and all messages are compared, because they must not contain

@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- When a port is no longer published (for example, when a port without a name in the SHX loses its label or the second board is removed), its old entity now becomes **unknown** instead of keeping its last value.
+- Entities now become **unavailable** after 2 minutes without a new state instead of staying on old values indefinitely if the app cannot start again after a power cut; an old retained state still shows for up to 2 minutes each time Home Assistant connects to the broker or reloads MQTT.
+
 ## 0.3.0
 
 Released on 2027-01-01. The inputs and outputs of your SOLARier SHX heating controller (temperatures, switches, pumps and valves, and the room dial) now appear in Home Assistant and update every 30 seconds.
