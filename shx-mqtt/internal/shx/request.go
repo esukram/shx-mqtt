@@ -1,15 +1,18 @@
 package shx
 
-import "bytes"
+import (
+	"bytes"
+	"fmt"
+)
 
 // headerSize is the number of bytes before the data of a telegram.
 const headerSize = 9
 
 // A request is a complete read telegram and the size of the data in its reply.
 //
-// The telegrams are constants on purpose: some reads corrupt the memory of the
-// controller, so nothing here can build a telegram at run time. See
-// docs/safety.md before you add one.
+// Some reads corrupt the memory of the controller. So a telegram is either a
+// constant or comes from readRecord, which refuses everything that is not known
+// to be safe. See docs/safety.md before you add one.
 type request struct {
 	name     string
 	telegram string
@@ -28,6 +31,52 @@ var (
 		dataSize: 202,
 	}
 )
+
+// The types of the records that readRecord can read.
+const (
+	outputRecord = 0x09
+	inputRecord  = 0x0a
+	boardRecord  = 0x0f
+	nameRecord   = 0x15
+)
+
+// The terminals of each board, and the number of records that it has for them.
+const (
+	boards          = 2
+	inputsPerBoard  = 16
+	outputsPerBoard = 8
+	outputRecords   = 12 // the last 4 have no terminal
+)
+
+const customNames = 150
+
+// readRecord returns the request for a record. It is an error if the record is
+// not known to be safe to read.
+func readRecord(recordType byte, index int) (request, error) {
+	var r request
+	var safe bool
+	switch recordType {
+	case inputRecord:
+		r.name, r.dataSize = "input", 15
+		safe = index < boards*inputsPerBoard
+	case outputRecord:
+		r.name, r.dataSize = "output", 21
+		safe = index < boards*outputRecords && index%outputRecords < outputsPerBoard
+	case boardRecord:
+		r.name, r.dataSize = "board", 7
+		safe = index == 1
+	case nameRecord:
+		r.name, r.dataSize = "custom name", 16
+		safe = index < customNames
+	}
+	if !safe || index < 0 {
+		return request{}, fmt.Errorf("record %d of type %#02x is not safe to read", index, recordType)
+	}
+	r.name = fmt.Sprintf("%s record %d", r.name, index)
+	telegram := []byte{0x7f, 0x7f, 0x00, 0x06, 0x4c, recordType, 0x00, byte(index), 0x00}
+	r.telegram = string(append(telegram, checksum(telegram)))
+	return r, nil
+}
 
 // findReply returns the data of the first valid reply to r in received.
 // Everything else, such as noise and replies to other requests, is skipped.
