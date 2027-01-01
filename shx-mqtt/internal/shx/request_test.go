@@ -64,10 +64,10 @@ func TestReadRecordTelegrams(t *testing.T) {
 		recordType byte
 		index      int
 	}{
-		"\x7f\x7f\x00\x06\x4c\x0a\x00\x13\x00\x6e": {inputRecord, 19},  // X1.4
-		"\x7f\x7f\x00\x06\x4c\x09\x00\x13\x00\x6d": {outputRecord, 19}, // Y1.8
+		"\x7f\x7f\x00\x06\x4c\x0a\x00\x1d\x00\x78": {inputRecord, 29},  // X1.14
+		"\x7f\x7f\x00\x06\x4c\x09\x00\x10\x00\x6a": {outputRecord, 16}, // Y1.5
 		"\x7f\x7f\x00\x06\x4c\x0f\x00\x01\x00\x61": {boardRecord, 1},
-		"\x7f\x7f\x00\x06\x4c\x15\x00\x18\x00\x7e": {nameRecord, 24},
+		"\x7f\x7f\x00\x06\x4c\x15\x00\x95\x00\xfb": {nameRecord, 149},
 	} {
 		if r, err := readRecord(record.recordType, record.index); err != nil || r.telegram != want {
 			t.Errorf("got % x, %v, want % x", r.telegram, err, want)
