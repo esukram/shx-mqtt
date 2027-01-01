@@ -22,13 +22,14 @@ controller's RAM until the controller is restarted.
   sent. `readRecord` allows only the records listed below and returns an error
   before anything is sent for any other record.
 - Writing is not implemented and cannot be triggered from the client.
-- Any firmware version other than `1.30` is rejected on each connect (also after
-  a [failure](recovery.md)) and at the start of each poll, before the first port
-  read. The app then sends nothing more and stops with an error. Known gap: the
-  version is not checked before each read. If the controller restarts with other
-  firmware during the reads after a connect or during a poll, and answers again
-  before the 3 attempts of a read are used up, the remaining reads are still
-  sent.
+- Any firmware version other than `1.30` is rejected: the app sends nothing more
+  and stops with an error. The version is checked on each connect (at startup
+  and after a [failure](recovery.md)) and at the start of each poll, before the
+  first port read. Known gap: the version is not checked before each read. If
+  the controller restarts with other firmware during the reads after a connect
+  or during a poll, and answers again before the 3 attempts of the current read
+  are used up, the remaining reads are still sent. Otherwise the connection ends
+  and the next connect checks the version.
 
 ## Allow-listed reads
 
