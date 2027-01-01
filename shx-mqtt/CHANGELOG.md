@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.3.0
+
+Released on 2027-01-01. The inputs and outputs of your SOLARier SHX heating controller (temperatures, switches, pumps and valves, and the room dial) now appear in Home Assistant and update every 30 seconds.
+
 ### Added
 
 - Publishes all named or labeled inputs (`X`) and outputs (`Y`) of the base board and optional second board as read-only entities of the **SHX** device in Home Assistant: temperature inputs (°C), switch/contact inputs (on/off), room dials (mode switch as Auto/Day/Night/Off and setpoint adjustment in K), variable-power outputs (%), and on/off outputs.
