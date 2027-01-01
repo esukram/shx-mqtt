@@ -171,8 +171,8 @@ labels:
   - port: X0.1
     name: Outside temperature
   - port: Y0.1
-    shx_name: Pumpe
+    shx_name: Name A
     name: Circulation pump
-  - port: X0.7
-    shx_name: Puffer
+  - port: X0.14
+    shx_name: Name B
 ```

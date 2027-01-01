@@ -54,7 +54,7 @@ const firmware120 = "\x7f\x7f\x00\x08\x4c\x10\x00\x00\x00\x01\x14\x78"
 
 type records = map[shxtest.Record][]string
 
-// Each of these returns the record of a terminal: input(1, 4) is X1.4.
+// Each of these returns the record of a terminal: input(1, 9) is X1.9.
 func input(board, number int) shxtest.Record {
 	return shxtest.Record{Type: 0x0a, Index: board*16 + number - 1}
 }
@@ -429,45 +429,45 @@ func sensorComponent(key, name, attributes, unit string) string {
 func TestAppPublishesPorts(t *testing.T) {
 	broker := startBroker(t)
 	app := startApp(t, system(2, records{
-		input(0, 1):  {shxtest.Input(temperature, 76, 0, 16), shxtest.Input(temperature, 76, 0, -23)}, // a built-in name
-		input(0, 7):  {shxtest.Input(temperature, 113, 0, 543), shxtest.Input(temperature, 113, 0, 0x7fff)},
-		input(0, 8):  {shxtest.Input(99, 113, 0, 0)},
+		input(0, 1):  {shxtest.Input(temperature, 12, 0, 215), shxtest.Input(temperature, 12, 0, -50)}, // a built-in name
+		input(0, 8):  {shxtest.Input(99, 140, 0, 0)},
 		input(0, 9):  {shxtest.Input(temperature, 0, 0, 234)},
 		input(0, 10): {shxtest.Input(99, 0, 0, 234)},
 		input(0, 11): {shxtest.Input(roomDial, 0, 1, -1)},
+		input(0, 14): {shxtest.Input(temperature, 140, 0, 300), shxtest.Input(temperature, 140, 0, 0x7fff)},
 		input(0, 16): {shxtest.Input(temperature, 0, 0, 200)}, // only a label
 		// A poll must read a room dial only once for both of its entities.
-		input(1, 1):  {shxtest.Input(roomDial, 123, 2, -1), shxtest.Input(roomDial, 123, 3, 22), shxtest.Unexpected},
-		input(1, 2):  {shxtest.Input(roomDial, 0, 1, 0), shxtest.Input(roomDial, 0, 4, 0x7fff), shxtest.Unexpected}, // 4 does not exist
-		input(1, 4):  {shxtest.Input(onOff, 125, 0, 1000), shxtest.Input(onOff, 125, 0, 0)},
-		output(0, 1): {shxtest.Output(47, 45, 100, 0), shxtest.Output(47, 45, 100, 52)},
-		output(0, 3): {shxtest.Output(0, 45, 100, 52)},
-		output(1, 8): {shxtest.Output(125, 100, 100, 0), shxtest.Output(125, 100, 100, 100)},
-		name(113):    {shxtest.Name("Puffer")},
-		name(123):    {shxtest.Name("Raum")},
-		name(125):    {shxtest.Name("Wand")},
+		input(1, 5):  {shxtest.Input(roomDial, 141, 2, -1), shxtest.Input(roomDial, 141, 3, 20), shxtest.Unexpected},
+		input(1, 6):  {shxtest.Input(roomDial, 0, 1, 0), shxtest.Input(roomDial, 0, 4, 0x7fff), shxtest.Unexpected}, // 4 does not exist
+		input(1, 9):  {shxtest.Input(onOff, 142, 0, 1000), shxtest.Input(onOff, 142, 0, 0)},
+		output(0, 1): {shxtest.Output(20, 30, 100, 0), shxtest.Output(20, 30, 100, 52)},
+		output(0, 3): {shxtest.Output(0, 30, 100, 52)},
+		output(1, 5): {shxtest.Output(142, 100, 100, 0), shxtest.Output(142, 100, 100, 100)},
+		name(140):    {shxtest.Name("Name A")},
+		name(141):    {shxtest.Name("Name B")},
+		name(142):    {shxtest.Name("Name C")},
 	}, shxtest.Firmware130), startSupervisor(t, brokerReply(broker.address, "secret")),
-		`[{"port": "Y0.1", "name": "Solar"}, {"port": "X0.16", "name": "Keller"}, {"port": "Y0.2", "name": "Ventil"}, {"port": "X1.2", "name": "Bad"}]`)
+		`[{"port": "Y0.1", "name": "Label A"}, {"port": "X0.16", "name": "Label B"}, {"port": "Y0.2", "name": "Label C"}, {"port": "X1.6", "name": "Label D"}]`)
 
 	const celsius = `"device_class":"temperature",`
 	broker.expect(t, discoveryMessage(
 		sensorComponent("x0_1", "X0.1", celsius, "°C"),
-		sensorComponent("x0_16", "Keller", celsius, "°C"),
-		sensorComponent("x0_7", "Puffer (X0.7)", celsius, "°C"),
-		dialComponent("x1_1", "Raum (X1.1)"),
-		sensorComponent("x1_1_adjustment", "Raum (X1.1) adjustment", "", "K"),
-		dialComponent("x1_2", "Bad"),
-		sensorComponent("x1_2_adjustment", "Bad adjustment", "", "K"),
-		onOffComponent("x1_4", "Wand (X1.4)"),
-		sensorComponent("y0_1", "Solar", "", "%"),
-		onOffComponent("y0_2", "Ventil"),
-		onOffComponent("y1_8", "Wand (Y1.8)"),
+		sensorComponent("x0_14", "Name A (X0.14)", celsius, "°C"),
+		sensorComponent("x0_16", "Label B", celsius, "°C"),
+		dialComponent("x1_5", "Name B (X1.5)"),
+		sensorComponent("x1_5_adjustment", "Name B (X1.5) adjustment", "", "K"),
+		dialComponent("x1_6", "Label D"),
+		sensorComponent("x1_6_adjustment", "Label D adjustment", "", "K"),
+		onOffComponent("x1_9", "Name C (X1.9)"),
+		sensorComponent("y0_1", "Label A", "", "%"),
+		onOffComponent("y0_2", "Label C"),
+		onOffComponent("y1_5", "Name C (Y1.5)"),
 	),
-		stateMessage(`,"x0_1":1.6,"x0_16":20,"x0_7":54.3,"x1_1":"Night","x1_1_adjustment":-0.1,"x1_2":"Day","x1_2_adjustment":0,"x1_4":"ON","y0_1":0,"y0_2":"OFF","y1_8":"OFF"`),
+		stateMessage(`,"x0_1":21.5,"x0_14":30,"x0_16":20,"x1_5":"Night","x1_5_adjustment":-0.1,"x1_6":"Day","x1_6_adjustment":0,"x1_9":"ON","y0_1":0,"y0_2":"OFF","y1_5":"OFF"`),
 		onlineMessage)
 	app.log.waitFor(t, "published")
 	app.poll <- time.Time{}
-	broker.expect(t, stateMessage(`,"x0_1":-2.3,"x0_16":20,"x0_7":null,"x1_1":"Off","x1_1_adjustment":2.2,"x1_2":null,"x1_2_adjustment":null,"x1_4":"OFF","y0_1":52,"y0_2":"OFF","y1_8":"ON"`))
+	broker.expect(t, stateMessage(`,"x0_1":-5,"x0_14":null,"x0_16":20,"x1_5":"Off","x1_5_adjustment":2,"x1_6":null,"x1_6_adjustment":null,"x1_9":"OFF","y0_1":52,"y0_2":"OFF","y1_5":"ON"`))
 	if err := app.stop(); err != nil {
 		t.Error(err)
 	}
@@ -488,9 +488,9 @@ level=INFO msg="port without a name" port=Y1.1 kind=on/off value=false
 level=INFO msg="port without a name" port=Y1.2 kind=on/off value=false
 level=INFO msg="port without a name" port=Y1.3 kind=on/off value=false
 level=INFO msg="port without a name" port=Y1.4 kind=on/off value=false
-level=INFO msg="port without a name" port=Y1.5 kind=on/off value=false
 level=INFO msg="port without a name" port=Y1.6 kind=on/off value=false
 level=INFO msg="port without a name" port=Y1.7 kind=on/off value=false
+level=INFO msg="port without a name" port=Y1.8 kind=on/off value=false
 level=INFO msg="found the ports" entities=11
 level=INFO msg="updated the labels in the app options"
 level=INFO msg="published to Home Assistant"
@@ -510,7 +510,7 @@ level=INFO msg="finished the first poll" duration=DURATION
 // have a secret. The app must change only the labels, and write only a change.
 func TestAppFillsLabels(t *testing.T) {
 	const filled = `{"options":{"device":"!secret port","labels":[` +
-		`{"port":"Y0.1","shx_name":"Pumpe","name":"Solar"},{"port":"X0.1"}]}}`
+		`{"port":"Y0.1","shx_name":"Name D","name":"Label A"},{"port":"X0.1"}]}}`
 	for name, test := range map[string]struct {
 		labels string // at the start of the app
 		output string // the name of Y0.1 in Home Assistant
@@ -519,10 +519,10 @@ func TestAppFillsLabels(t *testing.T) {
 		want   []string // the bodies of the writes
 		log    string
 	}{
-		"new":        {`[{"port": "Y0.1", "name": "Solar"}]`, "Solar", `{"device": "!secret port", "labels": [{"port": "Y0.1", "name": "Solar"}]}`, http.StatusOK, []string{filled}, "updated the labels"},
-		"unchanged":  {`[]`, "Pumpe (Y0.1)", `{"labels": [{"port": "Y0.1", "shx_name": "Pumpe"}, {"port": "X0.1"}]}`, http.StatusOK, nil, "published"},
-		"refused":    {`[]`, "Pumpe (Y0.1)", `{"device": "!secret port", "labels": [{"port": "Y0.1", "name": "Solar"}]}`, http.StatusBadRequest, []string{filled}, "could not add the names"},
-		"no options": {`[]`, "Pumpe (Y0.1)", `null`, http.StatusOK, nil, "the reply has no options"},
+		"new":        {`[{"port": "Y0.1", "name": "Label A"}]`, "Label A", `{"device": "!secret port", "labels": [{"port": "Y0.1", "name": "Label A"}]}`, http.StatusOK, []string{filled}, "updated the labels"},
+		"unchanged":  {`[]`, "Name D (Y0.1)", `{"labels": [{"port": "Y0.1", "shx_name": "Name D"}, {"port": "X0.1"}]}`, http.StatusOK, nil, "published"},
+		"refused":    {`[]`, "Name D (Y0.1)", `{"device": "!secret port", "labels": [{"port": "Y0.1", "name": "Label A"}]}`, http.StatusBadRequest, []string{filled}, "could not add the names"},
+		"no options": {`[]`, "Name D (Y0.1)", `null`, http.StatusOK, nil, "the reply has no options"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			broker := startBroker(t)
@@ -544,8 +544,8 @@ func TestAppFillsLabels(t *testing.T) {
 			t.Setenv("SUPERVISOR_TOKEN", "token")
 			t.Setenv("SUPERVISOR_SOCKET", "/missing")
 
-			controller := oneOutput(113, []int16{0})
-			controller.Records[input(0, 1)] = []string{shxtest.Input(temperature, 76, 0, 200)} // a built-in name
+			controller := oneOutput(140, []int16{0})
+			controller.Records[input(0, 1)] = []string{shxtest.Input(temperature, 12, 0, 200)} // a built-in name
 			app := startApp(t, controller, server.URL, test.labels)
 			broker.expect(t, discoveryMessage(
 				sensorComponent("x0_1", "X0.1", `"device_class":"temperature",`, "°C"),
@@ -568,23 +568,23 @@ func TestAppFillsLabels(t *testing.T) {
 }
 
 func TestMergeLabels(t *testing.T) {
-	named := []label{{Port: "X0.1"}, {Port: "X0.7", SHXName: "Puffer"}, {Port: "Y0.1", SHXName: "Pumpe"}}
+	named := []label{{Port: "X0.1"}, {Port: "X0.14", SHXName: "Name A"}, {Port: "Y0.1", SHXName: "Name D"}}
 	got := mergeLabels([]label{
-		{Port: "Y0.1", SHXName: "Old", Name: "Solar"},
-		{Port: "X0.16", Name: "Keller"},                 // only a label
-		{Port: "Y1.1", SHXName: "Gone", Name: "Ventil"}, // the second board is gone
+		{Port: "Y0.1", SHXName: "Old", Name: "Label A"},
+		{Port: "X0.16", Name: "Label B"},                 // only a label
+		{Port: "Y1.1", SHXName: "Gone", Name: "Label C"}, // the second board is gone
 		{Port: "Y1.2", SHXName: "Gone"},
 		{Name: "No port"},
 		{Port: "Y0.1", Name: "Twice"},
 	}, named)
 	want := []label{
-		{Port: "Y0.1", SHXName: "Pumpe", Name: "Solar"},
-		{Port: "X0.16", Name: "Keller"},
-		{Port: "Y1.1", Name: "Ventil"},
+		{Port: "Y0.1", SHXName: "Name D", Name: "Label A"},
+		{Port: "X0.16", Name: "Label B"},
+		{Port: "Y1.1", Name: "Label C"},
 		{Name: "No port"},
-		{Port: "Y0.1", SHXName: "Pumpe", Name: "Twice"},
+		{Port: "Y0.1", SHXName: "Name D", Name: "Twice"},
 		{Port: "X0.1"},
-		{Port: "X0.7", SHXName: "Puffer"},
+		{Port: "X0.14", SHXName: "Name A"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
@@ -598,7 +598,7 @@ func TestMergeLabels(t *testing.T) {
 func TestAppPublishesLastStateAfterReconnect(t *testing.T) {
 	broker := startBroker(t)
 	app := startApp(t, system(1, records{
-		output(0, 1): {shxtest.Output(47, 100, 100, 0), shxtest.Output(47, 100, 100, 100)},
+		output(0, 1): {shxtest.Output(20, 100, 100, 0), shxtest.Output(20, 100, 100, 100)},
 	}, shxtest.Firmware130), startSupervisor(t, brokerReply(broker.address, "secret")), `[{"port": "Y1.1", "name": "Missing"}]`)
 	discovery := discoveryMessage(onOffComponent("y0_1", "Y0.1"))
 	broker.expect(t, discovery, stateMessage(`,"y0_1":"OFF"`), onlineMessage)
@@ -617,7 +617,7 @@ func TestAppPublishesLastStateAfterReconnect(t *testing.T) {
 // not in each attempt.
 func TestAppLogsRejectedReconnect(t *testing.T) {
 	broker := startBroker(t)
-	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	app := startApp(t, oneOutput(20, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
 	broker.expect(t, outputMessages...)
 	app.log.waitFor(t, "published")
 	broker.login.reject.Store(true)
@@ -646,25 +646,25 @@ func oneOutput(nameID byte, values []int16, polls ...string) shxtest.Replies {
 	for _, value := range values {
 		entries = append(entries, shxtest.Output(nameID, 100, 100, value))
 	}
-	return system(1, records{output(0, 1): entries, name(113): {shxtest.Name("Pumpe")}}, polls...)
+	return system(1, records{output(0, 1): entries, name(140): {shxtest.Name("Name D")}}, polls...)
 }
 
 var (
 	outputMessages = []string{discoveryMessage(onOffComponent("y0_1", "Y0.1")), stateMessage(`,"y0_1":"OFF"`), onlineMessage}
 	// The same controller after the owner has set a name.
-	renamedMessages = []string{discoveryMessage(onOffComponent("y0_1", "Pumpe (Y0.1)")), stateMessage(`,"y0_1":"ON"`), onlineMessage}
+	renamedMessages = []string{discoveryMessage(onOffComponent("y0_1", "Name D (Y0.1)")), stateMessage(`,"y0_1":"ON"`), onlineMessage}
 )
 
 // When the controller does not answer any more, the values become unavailable.
 // They come back with fresh values, and with what has changed in the meantime.
 func TestAppRecoversWhenControllerIsSilent(t *testing.T) {
-	lostDuringPoll := oneOutput(47, []int16{0}, shxtest.Firmware130)
+	lostDuringPoll := oneOutput(20, []int16{0}, shxtest.Firmware130)
 	lostDuringPoll.Records[output(0, 1)] = append(lostDuringPoll.Records[output(0, 1)], "")
 	for name, test := range map[string]struct {
 		controller shxtest.Replies
 		want       string
 	}{
-		"before a poll": {oneOutput(47, []int16{0}, "", bootNoise, bootNoise), "read firmware version: no valid reply"},
+		"before a poll": {oneOutput(20, []int16{0}, "", bootNoise, bootNoise), "read firmware version: no valid reply"},
 		"during a poll": {lostDuringPoll, "read output record 0: no valid reply"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -679,7 +679,7 @@ func TestAppRecoversWhenControllerIsSilent(t *testing.T) {
 			broker.expect(t, offlineMessage)
 
 			app.port.unplug(t)
-			rebooted := oneOutput(113, []int16{100})
+			rebooted := oneOutput(140, []int16{100})
 			rebooted.Firmware[0] = bootNoise + rebooted.Firmware[0]
 			app.port.plugIn(t, rebooted)
 			app.retry <- time.Time{}
@@ -727,7 +727,7 @@ func TestAppLogsUnnamedPortsOnce(t *testing.T) {
 // fails the test if the app reads anything else.
 func TestAppFailsWhenFirmwareChanges(t *testing.T) {
 	broker := startBroker(t)
-	controller := oneOutput(47, []int16{0}, firmware120)
+	controller := oneOutput(20, []int16{0}, firmware120)
 	controller.Records[output(0, 1)] = append(controller.Records[output(0, 1)], shxtest.Unexpected)
 	app := startApp(t, controller, startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
 	broker.expect(t, outputMessages...)
@@ -744,7 +744,7 @@ func TestAppFindsBrokerOverSocket(t *testing.T) {
 			t.Setenv("SUPERVISOR_TOKEN", token)
 			broker := startBroker(t)
 			startSupervisorSocket(t, brokerReply(broker.address, "secret"))
-			app := startApp(t, oneOutput(47, []int16{0}), supervisorURL, `[]`)
+			app := startApp(t, oneOutput(20, []int16{0}), supervisorURL, `[]`)
 			broker.expect(t, outputMessages...)
 			if err := app.stop(); err != nil {
 				t.Error(err)
@@ -755,7 +755,7 @@ func TestAppFindsBrokerOverSocket(t *testing.T) {
 
 func TestAppFailsWhenControllerReturnsWithOtherFirmware(t *testing.T) {
 	broker := startBroker(t)
-	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	app := startApp(t, oneOutput(20, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
 	broker.expect(t, outputMessages...)
 	app.port.unplug(t)
 	app.poll <- time.Time{}
@@ -844,10 +844,10 @@ func TestAppWaitsForBroker(t *testing.T) {
 		"unknown certificate": {tls, "certificate"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, test.first, brokerReply(broker.address, "secret")), `[]`)
+			app := startApp(t, oneOutput(20, []int16{0}), startSupervisor(t, test.first, brokerReply(broker.address, "secret")), `[]`)
 			app.expectFailure(t, time.Second)
 			app.port.unplug(t)
-			app.port.plugIn(t, oneOutput(47, []int16{0}))
+			app.port.plugIn(t, oneOutput(20, []int16{0}))
 			app.retry <- time.Time{}
 			broker.expect(t, outputMessages...)
 			if err := app.stop(); err != nil {
@@ -877,7 +877,7 @@ func TestAppDelaysRetries(t *testing.T) {
 		polls int
 		want  time.Duration
 	}{{2, time.Minute}, {3, time.Second}} {
-		app.port.plugIn(t, oneOutput(47, []int16{0, 100}, slices.Repeat([]string{shxtest.Firmware130}, test.polls)...))
+		app.port.plugIn(t, oneOutput(20, []int16{0, 100}, slices.Repeat([]string{shxtest.Firmware130}, test.polls)...))
 		app.retry <- time.Time{}
 		broker.expect(t, outputMessages...)
 		for range test.polls {
@@ -901,7 +901,7 @@ func TestAppDelaysRetries(t *testing.T) {
 // This must not bring back the old values.
 func TestAppStaysOfflineWhenBrokerReturns(t *testing.T) {
 	broker := startBroker(t)
-	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
+	app := startApp(t, oneOutput(20, []int16{0}), startSupervisor(t, brokerReply(broker.address, "secret")), `[]`)
 	broker.expect(t, outputMessages...)
 	app.log.waitFor(t, "published")
 	broker.login.reject.Store(true)
@@ -919,7 +919,7 @@ func TestAppStaysOfflineWhenBrokerReturns(t *testing.T) {
 	case <-time.After(1500 * time.Millisecond):
 	}
 
-	app.port.plugIn(t, oneOutput(113, []int16{100}))
+	app.port.plugIn(t, oneOutput(140, []int16{100}))
 	app.retry <- time.Time{}
 	broker.expect(t, renamedMessages...)
 	if err := app.stop(); err != nil {
@@ -936,7 +936,7 @@ func TestAppStopsDuringBrokerConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = listener.Close() }()
-	app := startApp(t, oneOutput(47, []int16{0}), startSupervisor(t, brokerReply(listener.Addr().String(), "secret")), `[]`)
+	app := startApp(t, oneOutput(20, []int16{0}), startSupervisor(t, brokerReply(listener.Addr().String(), "secret")), `[]`)
 	conn, err := listener.Accept()
 	if err != nil {
 		t.Fatal(err)
@@ -983,9 +983,9 @@ func TestAppStopsDuringRead(t *testing.T) {
 }
 
 func TestReadOptions(t *testing.T) {
-	got, err := readOptions(writeOptions(t, `{"device": "/dev/ttyUSB0", "baud_rate": "9600", "parity": "even", "stop_bits": "2", "labels": [{"port": "X0.1", "name": "Solar"}, {"port": "X0.1", "shx_name": "Puffer"}]}`))
+	got, err := readOptions(writeOptions(t, `{"device": "/dev/ttyUSB0", "baud_rate": "9600", "parity": "even", "stop_bits": "2", "labels": [{"port": "X0.1", "name": "Label A"}, {"port": "X0.1", "shx_name": "Name A"}]}`))
 	if err != nil || got.Device != "/dev/ttyUSB0" || got.BaudRate != "9600" || got.Parity != "even" || got.StopBits != "2" ||
-		len(got.labels()) != 1 || got.labels()["X0.1"] != "Solar" {
+		len(got.labels()) != 1 || got.labels()["X0.1"] != "Label A" {
 		t.Errorf("got %v, %v", got, err)
 	}
 	for _, content := range []string{`{"device": null}`, `{}`, `{`} {

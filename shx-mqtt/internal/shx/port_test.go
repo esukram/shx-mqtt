@@ -32,18 +32,18 @@ func TestInput(t *testing.T) {
 		data                 string
 		want                 shx.Input
 	}{
-		"temperature": {0, 1, 0, "\x00\x01\x4c\x00\x00\x0a\x00\x03\xb6\x00\x00\x00\x00\x00\x10",
-			shx.Input{NameID: 76, Type: shx.Temperature, Value: value(1.6)}},
-		"below zero": {0, 3, 2, "\x00\x01\x01\x00\x00\x14\x00\xff\x61\x00\x00\x00\x00\xff\xe9",
-			shx.Input{NameID: 1, Type: shx.Temperature, Value: value(-2.3)}},
+		"temperature": {0, 14, 13, "\x00\x01\x0c\x00\x00\x04\x00\x00\xc9\x00\x00\x00\x00\x00\xd7",
+			shx.Input{NameID: 12, Type: shx.Temperature, Value: value(21.5)}},
+		"below zero": {0, 15, 14, "\x00\x01\x0d\x00\x00\x04\x00\x00\xc9\x00\x00\x00\x00\xff\xce",
+			shx.Input{NameID: 13, Type: shx.Temperature, Value: value(-5)}},
 		"not connected": {0, 16, 15, "\x00\x01\x00\x00\x00\x04\x00\x00\xc9\x00\x00\x00\x00\x7f\xff",
 			shx.Input{Type: shx.Temperature}},
 		"no valid value": {1, 9, 24, "\x00\x01\x00\x00\x00\x04\x00\x00\xc9\x00\x00\x00\x00\x80\x00",
 			shx.Input{Type: shx.Temperature}},
-		"switch": {1, 4, 19, "\x00\x00\x7d\x00\x00\x00\x00\x03\xe8\x00\x00\x00\x00\x03\xe8",
-			shx.Input{NameID: 125, Type: shx.Switch, Value: value(100)}},
-		"room dial": {1, 1, 16, "\x00\x04\x7b\x00\x00\x00\x00\x00\xc9\x00\x00\x00\x02\xff\xff",
-			shx.Input{NameID: 123, Type: shx.RoomDial, Value: value(-0.1), Position: 2}},
+		"switch": {1, 10, 25, "\x00\x00\x8e\x00\x00\x00\x00\x03\xe8\x00\x00\x00\x00\x03\xe8",
+			shx.Input{NameID: 142, Type: shx.Switch, Value: value(100)}},
+		"room dial": {1, 11, 26, "\x00\x04\x8d\x00\x00\x00\x00\x00\xc9\x00\x00\x00\x02\xff\xff",
+			shx.Input{NameID: 141, Type: shx.RoomDial, Value: value(-0.1), Position: 2}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -67,15 +67,15 @@ func TestInput(t *testing.T) {
 func TestOutput(t *testing.T) {
 	t.Parallel()
 	client := connectTo(t, map[shxtest.Record]string{
-		{Type: 0x09, Index: 0}:  "\x00\x00\x2f\x2d\x64\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x37\x26\x03\x14\x1d\x0c\x1a",
-		{Type: 0x09, Index: 19}: "\x00\x00\x7d\x64\x64\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x26\x03\x14\x1d\x0c\x1a",
+		{Type: 0x09, Index: 0}:  "\x00\x00\x14\x1e\x64\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x37\x00\x00\x0c\x0f\x06\x14",
+		{Type: 0x09, Index: 16}: "\x00\x00\x8e\x64\x64\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14",
 	})
 	for _, tt := range []struct {
 		board, number int
 		want          shx.Output
 	}{
-		{0, 1, shx.Output{NameID: 47, Min: 45, Max: 100, Value: 55}},
-		{1, 8, shx.Output{NameID: 125, Min: 100, Max: 100, Value: 0}},
+		{0, 1, shx.Output{NameID: 20, Min: 30, Max: 100, Value: 55}},
+		{1, 5, shx.Output{NameID: 142, Min: 100, Max: 100, Value: 0}},
 	} {
 		if got, err := client.Output(tt.board, tt.number); err != nil || got != tt.want {
 			t.Errorf("Y%d.%d: got %+v, %v, want %+v", tt.board, tt.number, got, err, tt.want)
@@ -101,9 +101,9 @@ func TestCustomName(t *testing.T) {
 	t.Parallel()
 	client := connectTo(t, map[shxtest.Record]string{
 		{Type: 0x15, Index: 0}:   "Example\x00old text",
-		{Type: 0x15, Index: 149}: "R\xfcckk\xfchlung     ",
+		{Type: 0x15, Index: 149}: "\xc4\xd6\xdc \xe4\xf6\xfc\xdf        ",
 	})
-	for id, want := range map[byte]string{0: "", 1: "", 100: "", 101: "Example", 250: "Rückkühlung", 251: "", 255: ""} {
+	for id, want := range map[byte]string{0: "", 1: "", 100: "", 101: "Example", 250: "ÄÖÜ äöüß", 251: "", 255: ""} {
 		if got, err := client.CustomName(id); err != nil || got != want {
 			t.Errorf("ID %d: got %q, %v, want %q", id, got, err, want)
 		}
