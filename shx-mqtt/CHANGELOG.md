@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.7.0
+
+Released on 2027-01-01. The new `poll_interval` option lets you update the entities every 15 seconds instead of every 30, and the app log now helps you to find unnamed ports and the reasons for failed broker connections.
+
 ### Added
 
 - New option `poll_interval`: choose whether the app reads the inputs and outputs every 30 seconds (default, as before) or every 15 seconds. With 15 seconds, changes show up sooner, but the app sends twice as many requests to the SHX. The app log now shows the interval and how long the first poll took. Existing installations need no change.
