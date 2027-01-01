@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Custom AppArmor profile instead of Docker's default: the app can no longer write files (including its options file) or start other programs. Home Assistant's security rating for the app goes from 7 to 8 after the app is installed or updated. You do not need to change anything, and the options, MQTT topics, and entities stay the same.
+
 ## 0.5.0
 
 Released on 2027-01-01. The app now looks up the MQTT broker over the Supervisor's Unix socket and is ready for the announced removal of the Supervisor's TCP access.
