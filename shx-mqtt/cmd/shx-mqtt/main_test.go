@@ -512,7 +512,7 @@ level=INFO msg="finished the first poll" duration=DURATION
 }
 
 // Without the option, the app must publish what the controller sends. The option
-// must not delay the adjustment of a room dial.
+// must not delay the adjustment of a room dial, or mix the values of two inputs.
 func TestAppFiltersTemperatures(t *testing.T) {
 	for option, want := range map[string][]string{
 		"false": {"20", "20.6", "20.6", "20.6", "20.6"},
@@ -524,16 +524,18 @@ func TestAppFiltersTemperatures(t *testing.T) {
 			port.plugIn(t, system(1, records{
 				input(0, 1): {shxtest.Input(temperature, 12, 0, 200), shxtest.Input(temperature, 12, 0, 206)},
 				input(0, 2): {shxtest.Input(roomDial, 12, 0, 0), shxtest.Input(roomDial, 12, 0, 5)},
+				input(0, 3): {shxtest.Input(temperature, 12, 0, 205)},
 			}, shxtest.Firmware130, shxtest.Firmware130, shxtest.Firmware130, shxtest.Firmware130))
 			app := startAppWith(t, port, startSupervisor(t, brokerReply(broker.address, "secret")), writeOptions(t, fmt.Sprintf(
 				`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "filter_temperatures": %s}`, port.path, option)))
 			state := func(temperature, adjustment string) string {
-				return stateMessage(fmt.Sprintf(`,"x0_1":%s,"x0_2":"Auto","x0_2_adjustment":%s`, temperature, adjustment))
+				return stateMessage(fmt.Sprintf(`,"x0_1":%s,"x0_2":"Auto","x0_2_adjustment":%s,"x0_3":20.5`, temperature, adjustment))
 			}
 			broker.expect(t, discoveryMessage(
 				sensorComponent("x0_1", "X0.1", `"device_class":"temperature",`, "°C"),
 				dialComponent("x0_2", "X0.2"),
 				sensorComponent("x0_2_adjustment", "X0.2 adjustment", "", "K"),
+				sensorComponent("x0_3", "X0.3", `"device_class":"temperature",`, "°C"),
 			), state(want[0], "0"), onlineMessage)
 			for _, temperature := range want[1:] {
 				app.poll <- time.Time{}
