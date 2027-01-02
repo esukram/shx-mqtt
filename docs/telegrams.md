@@ -1,7 +1,7 @@
-# Telegrams and reading
+# Telegrams, reading and writing
 
-SHX telegram framing, reply rules, checksum checks, and how the app reads and
-retries requests. Back to [index.md](index.md).
+SHX telegram framing, reply rules, checksum checks, and how the client reads,
+retries and writes. Back to [index.md](index.md).
 
 ## Telegram format
 
@@ -13,7 +13,7 @@ prefix; complete telegrams are written as plain hexadecimal bytes. See
 | --- | --- | --- | --- |
 | `0..1` | 2 | `0x7F 0x7F` | Start marker. |
 | `2..3` | 2 | `length` | Number of bytes after the length field, including the checksum (`data size + 6`). |
-| `4` | 1 | `vkz` | Operation code (*Verarbeitungskennzeichen*), see [Operation codes](#operation-codes). The app sends only `0x4C`. |
+| `4` | 1 | `vkz` | Operation code (*Verarbeitungskennzeichen*), see [Operation codes](#operation-codes). |
 | `5` | 1 | `skz` | Record type (*Satzartkennzeichen*). |
 | `6..7` | 2 | `vsi` | 0-based instance index of the record (`0x0000` for single-instance records). It counts across all boards. The vendor describes the high byte as the board number for inputs and outputs, but firmware 1.30 refuses `0x0100` for both. |
 | `8` | 1 | `vsis` | Parameter sub-index (`0x00` when reading a full record). |
@@ -23,7 +23,8 @@ prefix; complete telegrams are written as plain hexadecimal bytes. See
 ## Operation codes
 
 From the vendor description. This list is for reading traces and recognizing
-dangerous telegrams. **Only `0x4C` is allowed**; see [safety.md](safety.md).
+dangerous telegrams. **Only `0x4C` is allowed, and `0x53` for a few records**;
+see [safety.md](safety.md).
 
 | `vkz` | Meaning |
 | --- | --- |
@@ -46,8 +47,8 @@ dangerous telegrams. **Only `0x4C` is allowed**; see [safety.md](safety.md).
 - **Refusal:** has `length` `0x0007`, `vkz` `0x00`, the same `skz`, `vsi`, and
   `vsis`, and one data byte `0xFF` (for example
   `7F 7F 00 07 00 10 00 00 00 FF 15`).
-- **Answer to a write** (the app never writes): same layout as a refusal, with
-  the data byte `0x01` for success and `0xFF` for an error.
+- **Answer to a write:** same layout as a refusal, with the data byte `0x01` for
+  success and `0xFF` for an error.
 - **No answer:** the controller sends nothing for most record types that it does
   not know, instead of a refusal. See
   [safety.md](safety.md#record-types-and-limits) for what we know about them.
@@ -84,3 +85,26 @@ Implemented in
   controller sees after an incomplete write.
 - When the app is asked to stop during a read, it closes the port, which ends
   the read at once; this is a normal stop and not an error.
+
+## How the client writes
+
+Implemented in
+[`shx-mqtt/internal/shx/write.go`](../shx-mqtt/internal/shx/write.go)
+(`Client.SetInput` and `Client.SetOutput`):
+
+- Checks the firmware version.
+- Reads the record twice and compares the settings, which are the offsets `0..11`
+  of an input and `0..12` of an output (the checksum is one byte, and a write
+  replaces the whole record).
+- Writes nothing if the record already has the requested mode and manual value.
+- Sends the write telegram once, waits for the answer `0x01`, then reads the
+  record again and compares the settings.
+- Sends the current values, and the last activity of an output, back as they were
+  read. So they can be out of date for a moment.
+- `ErrNotSet` means that the mode could not be set or confirmed, but the
+  connection can still be used (not eligible, different reads, refused, or other
+  settings after the write). In the last case, the mode can have changed.
+- `ErrUnconfirmed` means the controller did not answer the write. The client
+  never repeats it, but the app can set the choice again after it has connected
+  again. `ErrUnconfirmed` and all other errors
+  besides `ErrNotSet` end the connection (see [recovery.md](recovery.md)).

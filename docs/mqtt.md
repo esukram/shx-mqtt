@@ -59,20 +59,22 @@ poll, only `shx-mqtt/state` is published.
 
 | Topic | Payload |
 | --- | --- |
-| `homeassistant/device/shx-mqtt/config` | [Device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) announcing device `SHX` (model and firmware), the diagnostic sensor `System name`, one component per port (`sensor` for temperature in `°C` and variable output in `%`, `binary_sensor` for switch/contact inputs and on/off outputs), and two `sensor` components per room dial (mode enum `"Auto"` / `"Day"` / `"Night"` / `"Off"`, plus setpoint adjustment in `K` named `<port name> adjustment`); see [`discovery()`](../shx-mqtt/internal/homeassistant/publish.go). |
-| `shx-mqtt/state` | JSON object with `"system_name"` (main screen line 2), one key per port (`x0_1`, `y1_8`, ...), and `<key>_adjustment` (such as `x1_1_adjustment`) for each room dial: numbers for temperatures, percentages, and setpoint adjustments; `"Auto"` / `"Day"` / `"Night"` / `"Off"` for room dial modes (positions outside 0..3 as `null`); `"ON"` / `"OFF"` for binary sensors; `null` for unknown values. |
+| `homeassistant/device/shx-mqtt/config` | [Device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) announcing device `SHX` (model and firmware), the diagnostic sensor `System name`, one component per port (`sensor` for temperature in `°C` and variable output in `%`, `binary_sensor` for switch/contact inputs and on/off outputs), two `sensor` components per room dial (mode enum `"Auto"` / `"Day"` / `"Night"` / `"Off"`, plus setpoint adjustment in `K` named `<port name> adjustment`), and one `select` component per port in `controls` (`"Auto"` / `"On"` / `"Off"`, named `<port name> control`); see [`discovery()`](../shx-mqtt/internal/homeassistant/publish.go). |
+| `shx-mqtt/state` | JSON object with `"system_name"` (main screen line 2), one key per port (`x0_1`, `y1_8`, ...), `<key>_adjustment` (such as `x1_1_adjustment`) for each room dial, and `<key>_control` (such as `x0_1_control`) for each port in `controls`: numbers for temperatures, percentages, and setpoint adjustments; `"Auto"` / `"Day"` / `"Night"` / `"Off"` for room dial modes (positions outside 0..3 as `null`); `"Auto"` / `"On"` / `"Off"` for control modes (other manual values as `null`); `"ON"` / `"OFF"` for binary sensors; `null` for unknown values. |
+| `shx-mqtt/<key>_control/set` | Command topic for each port in `controls`, subscribed with QoS `1`. Accepts `"Auto"`, `"On"`, or `"Off"`. Messages that the broker has stored (retained) are ignored. |
 | `shx-mqtt/status` | `online` when connected; `offline` from the broker as the MQTT last will. |
 
 ### Public interface
 
-The three topic names, the device identifier (`shx-mqtt`), the entity
-`unique_id`s (`shx-mqtt_system_name`, `shx-mqtt_<key>` such as `shx-mqtt_x0_1`
-and `shx-mqtt_y1_8`, and `shx-mqtt_<key>_adjustment` such as
-`shx-mqtt_x1_1_adjustment` for room dials, independent of any label), and the
-state JSON keys (`system_name`, `x0_1`, `x1_1_adjustment`, `y1_8`, ...) are a
-public interface. Port keys lower-case the port and replace `.` with `_`. Home
-Assistant and user automations depend on them, so changing any of them is a
-breaking change.
+The topic names (including `shx-mqtt/<key>_control/set`), the device identifier
+(`shx-mqtt`), the entity `unique_id`s (`shx-mqtt_system_name`, `shx-mqtt_<key>`
+such as `shx-mqtt_x0_1` and `shx-mqtt_y1_8`, `shx-mqtt_<key>_adjustment` such as
+`shx-mqtt_x1_1_adjustment` for room dials, and `shx-mqtt_<key>_control` such as
+`shx-mqtt_x0_1_control` for controls, independent of any label), and the state
+JSON keys (`system_name`, `x0_1`, `x1_1_adjustment`, `x0_1_control`, `y1_8`,
+...) are a public interface. Port keys lower-case the port and replace `.` with
+`_`. Home Assistant and user automations depend on them, so changing any of them
+is a breaking change.
 
 ## Publishing, last will, reconnect, and limits
 
@@ -85,7 +87,9 @@ breaking change.
   `State` over through a channel with room for one. A newer state replaces an
   unpublished older one, so a slow broker never delays serial reads. Every poll
   is published even if nothing changed, which also corrects an old state that
-  the MQTT library sends again after a reconnect.
+  the MQTT library sends again after a reconnect. Pending control commands take
+  effect between two polls: the state is published right after the write, and
+  again after an extra poll.
 - **Temperature filter:** with the app option `filter_temperatures` (default
   `false`), the app holds back changes below `1 K` until `4` reads in a row differ
   from the published value, and then publishes the newest one. The reads do not
@@ -96,6 +100,12 @@ breaking change.
   [attempt](recovery.md), but not after a reconnect to the broker only. See
   [records.md](records.md#input-skz--0x0a-decimal-10) for the cause of the
   flicker.
+- **Commands and subscriptions:** on connect and reconnect, before publishing
+  `online`, the app subscribes (QoS `1`) to `shx-mqtt/<key>_control/set` for
+  listed ports only. If the broker rejects the subscription, the
+  [attempt](recovery.md) ends and the app tries again. A command that the
+  broker had stored as retained before the subscription is ignored. Anyone who
+  can publish on the broker can send commands.
 - **Poll interval limits:** a poll interval must be longer than the `10 s`
   connect timeout of the broker. Otherwise three polls could succeed, and reset
   the delay after a failure (see [recovery.md](recovery.md)), before the broker
@@ -109,12 +119,14 @@ breaking change.
   slow broker can still confirm. If the connection is closed when a new state
   arrives, `Publish` stores it as the last state and waits for the next
   reconnect.
-- **Expiry:** all components set `expire_after` to `120 s` (four polls, or eight
-  with a `poll_interval` of `15`), so entities turn unavailable without new
-  state. If the broker dies with the app (power cut), no last will is sent and a
-  retained `online` and state would otherwise stay available. Home Assistant
-  resets the timer on every received state, including a retained one on broker
-  (re)connect or MQTT reload.
+- **Expiry:** all components except `select` set `expire_after` to `120 s` (four
+  polls, or eight with a `poll_interval` of `15`), so entities turn unavailable
+  without new state. If the broker dies with the app (power cut), no last will
+  is sent and a retained `online` and state would otherwise stay available. Home
+  Assistant resets the timer on every received state, including a retained one
+  on broker (re)connect or MQTT reload. Home Assistant does not support
+  `expire_after` on `select`, so control entities can look available longer than
+  the other entities after a power cut of the app and the broker.
 - **Last will and stop:** the last will is `offline` on `shx-mqtt/status`
   (QoS `1`, retained). On stop, or when a poll fails, the app closes the
   connection without sending MQTT `DISCONNECT` — do not add a clean disconnect.

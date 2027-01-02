@@ -14,7 +14,10 @@ profile shx-mqtt flags=(attach_disconnected,mediate_deleted) {
 
   # /dev/tty* (wired and USB) and /dev/rfcomm* (Bluetooth) cover all serial ports because the user selects the device.
   # The Supervisor gives the container access only to the selected device; k is for flock.
+  # The app remembers the choices of the user there. /data/ is for syncing the directory.
   /data/options.json r,
+  /data/controls.json{,.tmp} rw,
+  /data/ r,
   /dev/{rfcomm,tty}* rwk,
   /run/supervisor/api/supervisor.sock rw,
 

@@ -5,8 +5,9 @@ controller to Home Assistant through MQTT.
 
 > **Status:** early development. Every 30 seconds (or 15, if you choose
 > so), the app polls the controller's inputs and outputs (such as temperatures,
-> switches, and pumps) and publishes them over MQTT as read-only entities of the
-> **SHX** device in Home Assistant.
+> switches, and pumps) and publishes them over MQTT as entities of the
+> **SHX** device in Home Assistant. It can also control listed switch inputs
+> and outputs.
 
 ## Installation
 

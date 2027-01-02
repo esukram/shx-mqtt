@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -35,6 +36,13 @@ const (
 	maxDelay = time.Minute
 )
 
+// quietTime is the time before the first telegram of each connection. The
+// controller can still wait for the rest of a write that broke off, also if the
+// app was started again since then. Together with the first telegram, it could be
+// another valid write. So this is about three times as long as one real
+// controller waited, see docs/recovery.md.
+const quietTime = 10 * time.Second
+
 // version is set at build time through -ldflags.
 var version = "dev"
 
@@ -52,9 +60,9 @@ func main() {
 
 // run publishes the ports of the controller until ctx is done. It reads them at
 // the start and then at each tick of the poll interval. After a failure, it waits
-// with after and starts again from the beginning. It fails only if another attempt
-// cannot help or is not safe: the options are invalid or the firmware is not
-// supported.
+// with after and starts again from the beginning. It also waits with after for the
+// quietTime. It fails only if another attempt cannot help or is not safe: the
+// options are invalid or the firmware is not supported.
 func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL string, tick, after func(time.Duration) <-chan time.Time) error {
 	opts, err := readOptions(optionsPath)
 	if err != nil {
@@ -76,8 +84,9 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 	// An attempt can fail before it has read all ports. So the next one must log
 	// the rest, but not the same ports again.
 	logged := map[string]bool{}
+	controls := newControls(log, filepath.Join(filepath.Dir(optionsPath), controlsFile), opts.Controls)
 	for {
-		err := connect(ctx, log, opts, supervisorURL, logged, ticks, stable)
+		err := connect(ctx, log, opts, supervisorURL, logged, controls, ticks, after, stable)
 		if ctx.Err() != nil {
 			return nil // stopped, which is not an error
 		}
@@ -103,7 +112,7 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 // connect opens the port and publishes until ctx is done or something fails. It
 // calls stable when the connection has worked for a while. Logged is for
 // findPorts. When it returns, the port is closed and the polling has ended.
-func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL string, logged map[string]bool, ticks <-chan time.Time, stable func()) error {
+func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL string, logged map[string]bool, controls *controls, ticks <-chan time.Time, after func(time.Duration) <-chan time.Time, stable func()) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	var polling sync.WaitGroup
 	defer polling.Wait()
@@ -116,11 +125,16 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	// Closing the port ends a running read, so that the app stops at once.
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 
+	select {
+	case <-after(quietTime):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	client, system, err := readSystem(log, conn)
 	if err != nil {
 		return err
 	}
-	ports, named, state, err := findPorts(client, log, opts.labels(), logged, opts.FilterTemperatures)
+	ports, named, state, err := findPorts(client, log, opts.labels(), opts.Controls, logged, opts.FilterTemperatures)
 	if err != nil {
 		return err
 	}
@@ -144,8 +158,9 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	states <- state
 	// A failed poll ends the connection to the broker, so that the values become
 	// unavailable.
-	polling.Go(func() { stop(poll(ctx, log, client, ports, ticks, states, stable)) })
-	err = homeassistant.Publish(ctx, log, broker, system, states)
+	controls.restore()
+	polling.Go(func() { stop(poll(ctx, log, client, ports, state, controls, ticks, states, stable)) })
+	err = homeassistant.Publish(ctx, log, broker, system, states, controls.choose)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
@@ -157,6 +172,7 @@ type options struct {
 	PollInterval       string         `json:"poll_interval"` // in seconds
 	FilterTemperatures bool           `json:"filter_temperatures"`
 	Labels             []label        `json:"labels"`
+	Controls           []string       `json:"controls"` // the ports that the user can control
 	Device             string         `json:"device"`
 	Serial             serialSettings `json:"serial"`
 }
@@ -193,10 +209,14 @@ func readOptions(optionsPath string) (options, error) {
 	return opts, nil
 }
 
-func openPort(log *slog.Logger, opts options) (*os.File, error) {
+func openPort(log *slog.Logger, opts options) (*connection, error) {
 	log.Info("opening the serial port",
 		"device", opts.Device, "baud_rate", opts.Serial.BaudRate, "parity", opts.Serial.Parity, "stop_bits", opts.Serial.StopBits)
-	return serial.Open(opts.Device, serial.Config(opts.Serial))
+	file, err := serial.Open(opts.Device, serial.Config(opts.Serial))
+	if err != nil {
+		return nil, err
+	}
+	return &connection{file: file}, nil
 }
 
 func readSystem(log *slog.Logger, conn shx.Port) (*shx.Client, homeassistant.System, error) {

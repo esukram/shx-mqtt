@@ -10,7 +10,7 @@ number); complete telegrams are written as plain hexadecimal bytes. See
 adding a record. Offsets below are 0-based within the `data` field of the
 reply. The layouts come from the vendor description for firmware 1.20. The
 record sizes are the same on firmware 1.30. "Other fields" are not used by the
-app, and their values are not verified unless the text says so.
+app, and their values are not verified, unless the text says so.
 
 ## Firmware version (`skz = 0x10`, decimal 16)
 
@@ -103,13 +103,20 @@ The `vsi` field carries the 0-based record index:
 
   | Offset | Size | Field |
   | --- | --- | --- |
-  | `0` | 1 | Operating mode (`0` on all inputs we saw) |
+  | `0` | 1 | Operating mode (`0` = automatic, `1` = manual) |
   | `3` | 1 | Unit |
   | `4` | 2 | Damping (scale not known) |
   | `6` | 1 | Manual position of the mode switch (only for room dials) |
-  | `7` | 2 | Manual value in tenths (not for room dials) |
+  | `7` | 2 | Manual value in tenths (not for room dials; for switches, `1000` = on, `0` = off) |
   | `9` | 2 | Sensor offset, signed, in tenths. The value at offset `13` already includes it (verified). |
   | `11` | 1 | Always `0` |
+
+- Setting a switch input (`Client.SetInput`, see
+  [Allowed writes in safety.md](safety.md#allowed-writes)) changes only offset
+  `0` and (for `On`/`Off`) offsets `7..8`. `Auto` keeps the manual value, which
+  then has no effect (so after `Off` and then `Auto`, it stays `0`). While in
+  manual mode, the value at offset `13` is the manual value; the position of the
+  real switch is not visible.
 
 ## Output (`skz = 0x09`, decimal 9)
 
@@ -129,14 +136,19 @@ The `vsi` field carries the 0-based record index:
 
   | Offset | Size | Field |
   | --- | --- | --- |
-  | `0` | 1 | Operating mode (`0` on all outputs we saw) |
+  | `0` | 1 | Operating mode (`0` = automatic, `1` = manual) |
   | `1` | 1 | Always `0` |
-  | `5` | 1 | Manual value in percent |
+  | `5` | 1 | Manual value in percent (`On` = maximum at offset `4`, `Off` = `0`) |
   | `6` | 2 | Damping (scale not known) |
   | `8` | 1 | Override condition: operator, see [modules.md](modules.md#conditions) |
   | `9` | 3 | Override condition: condition ref, see [modules.md](modules.md#references) |
   | `12` | 1 | Run time of the blocking protection in seconds |
   | `15` | 6 | Time of the last activity, see [modules.md](modules.md#dates-and-times). Lost at a restart. |
+
+- Setting an output (`Client.SetOutput`, see
+  [Allowed writes in safety.md](safety.md#allowed-writes)) changes only offset
+  `0` and (for `On`/`Off`) offset `5`. `Auto` keeps the manual value, which then
+  has no effect (so after `Off` and then `Auto`, it stays `0`).
 
 ## Board (`skz = 0x0F`, decimal 15)
 

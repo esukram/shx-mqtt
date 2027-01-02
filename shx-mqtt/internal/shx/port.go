@@ -26,6 +26,8 @@ type Input struct {
 	// off. For a room dial, it is the adjustment of the setpoint, about -3 to
 	// 3. It is nil if there is no valid value, for example without a sensor.
 	Value *float64
+	// Mode tells who controls a switch. Otherwise, it has no meaning.
+	Mode Mode
 	// Position is the mode switch of a room dial: 0 is Auto, 1 is the sun, 2 is
 	// the moon and 3 is off.
 	Position byte
@@ -40,6 +42,9 @@ type Output struct {
 	Min, Max byte
 	// Value is the power in percent. It is 0 if the output is off.
 	Value int
+	// Mode tells who controls the output. It is unknown if the user has set the
+	// output to another power than Max.
+	Mode Mode
 }
 
 // Input reads an input: board 1 and number 4 is X1.4.
@@ -93,9 +98,9 @@ func (c *Client) readRecord(recordType byte, index int) ([]byte, error) {
 }
 
 // recordIndex returns the index of the record of a terminal. It is negative if
-// the board has no such terminal: the index could belong to the next board.
+// there is no such terminal: the index could belong to another one.
 func recordIndex(board, number, terminals, records int) int {
-	if number < 1 || number > terminals {
+	if board < 0 || board >= boards || number < 1 || number > terminals {
 		return -1
 	}
 	return board*records + number - 1
@@ -103,7 +108,10 @@ func recordIndex(board, number, terminals, records int) int {
 
 func decodeInput(data []byte) Input {
 	// The controller reports one of the limits if it cannot measure a value.
-	input := Input{Type: InputType(data[1]), NameID: data[2], Position: data[12]}
+	input := Input{
+		Type: InputType(data[1]), NameID: data[2], Position: data[12],
+		Mode: decodeMode(data[0], int(decodeInt16(data[7:9])), 1000),
+	}
 	if tenths := decodeInt16(data[13:15]); tenths != math.MaxInt16 && tenths != math.MinInt16 {
 		value := float64(tenths) / 10
 		input.Value = &value
@@ -112,7 +120,10 @@ func decodeInput(data []byte) Input {
 }
 
 func decodeOutput(data []byte) Output {
-	return Output{NameID: data[2], Min: data[3], Max: data[4], Value: int(decodeInt16(data[13:15]))}
+	return Output{
+		NameID: data[2], Min: data[3], Max: data[4], Value: int(decodeInt16(data[13:15])),
+		Mode: decodeMode(data[0], int(data[5]), int(data[4])),
+	}
 }
 
 func decodeInt16(data []byte) int16 {

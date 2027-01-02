@@ -10,8 +10,9 @@
 
 ## Behavior
 
-- The app only reads from the controller and never changes any settings.
-  Nothing can be switched from Home Assistant.
+- By default, the app only reads from the controller and never changes any
+  settings. Only ports listed in [`controls`](#controls) can be switched from
+  Home Assistant.
 - On startup, it opens the serial port, checks that the firmware is 1.30, reads
   the main screen and the inputs and outputs of the base board (and of the
   second board if there is one), updates `labels` with the ports that have a
@@ -21,7 +22,7 @@
 - Names, and the port list and types are only read on startup and after an
   outage of the SHX; that is also when the app updates `labels`. Restart the
   app for changes on the SHX to take effect at once. Changed options, such as
-  `labels`, always need a restart.
+  `labels` and `controls`, always need a restart.
 - If the SHX does not answer 3 attempts of a read, the serial port is missing or
   fails, or no MQTT broker is available at startup, all entities become
   **unavailable** and the app tries again by itself until it works. It waits 1
@@ -36,17 +37,21 @@
   the reasons above, because the app then stops again each time.
 - Entities turn **unavailable** if the app stops or loses the SHX or the broker.
   So available entities mean the broker is connected and recent reads succeeded.
-  There is one exception: if the SHX does not answer after a power cut, old
+  There are two exceptions: if the SHX does not answer after a power cut, old
   values can show for up to 2 minutes after each time Home Assistant connects to
-  the broker or reloads MQTT.
+  the broker or reloads MQTT; and control select entities do not expire on their
+  own, so after a power cut of both the app and the broker they can look
+  available longer than the other entities.
 - If the broker connection is lost later, the app reconnects by itself. If that
   fails, the app log shows the reason. If the broker login has changed, restart
   the app to load the current one.
 - Because the MQTT messages are retained, the **SHX** device stays in Home
-  Assistant after you uninstall the app until you delete it there. When a port
-  is no longer published (for example, after removing the label of a port with
-  no name in the SHX, or removing the second board), its old entity also stays
-  in Home Assistant as **unavailable** or **unknown** until you delete it.
+  Assistant after you uninstall the app until you delete it there. Before
+  uninstalling the app, select **Auto** for all ports in `controls` (see
+  [`controls`](#controls)). When a port is no longer published (for example,
+  after removing the label of a port with no name in the SHX, or removing the
+  second board), its old entity also stays in Home Assistant as **unavailable**
+  or **unknown** until you delete it.
 
 ## Entities
 
@@ -56,7 +61,8 @@ appears by itself in Home Assistant through MQTT discovery with:
 - Diagnostic sensor **System name** (main screen line 2, exactly as on the
   screen).
 - One entity for every input (`X`) and output (`Y`) of the existing boards that
-  has a name in the SHX or a `name` in `labels` (two for a room dial):
+  has a name in the SHX, a `name` in `labels`, or is listed in `controls` (two
+  for a room dial):
   - **Temperature input:** sensor in °C; shows **unknown** if no sensor is
     connected.
   - **Switch or contact input:** binary sensor (on/off).
@@ -67,11 +73,16 @@ appears by itself in Home Assistant through MQTT discovery with:
   - **Variable output** (minimum below maximum, for example a speed-controlled
     pump): sensor in `%` (`0` = off).
   - **Other outputs:** binary sensor (on/off).
+  - **Control** (one more entity for each port in `controls`): select entity
+    (**Auto**, **On**, **Off**), named like the port plus ` control` (for
+    example `Example (X0.7) control`). It shows the mode read from the SHX, not
+    the requested one, and **unknown** if the SHX has another manual value.
   - Inputs of an unknown type are skipped with a warning in the app log.
 
 An output entity shows what the SHX requests, not whether the device is running.
 If someone sets the manual switch of an output on the SHX board to always on or
-always off, Home Assistant probably does not show this (not tested).
+always off, it has priority over the controller and Home Assistant, and Home
+Assistant probably does not show this (not tested).
 
 ### Names
 
@@ -113,7 +124,8 @@ read, for example between 20.0 and 20.6 °C.
   `poll_interval` of `15`, and 90 seconds with `30`. It takes longer while the
   value still flips, because each read of the shown value restarts the count.
   Until then, the shown value can be up to 0.9 °C off. Automations also see such a
-  change later.
+  change later. A command to one of the [`controls`](#controls) can shorten the
+  time, because the app then reads all values once more.
 - Changes of 1 °C or more, a missing sensor, and the first value after a missing
   sensor, a start or an outage of the SHX always show up at once.
 - A value that flips frequently can still change occasionally, though much less
@@ -177,6 +189,52 @@ labels:
     shx_name: Name B
 ```
 
+### `controls`
+
+Optional list of ports (default: empty) that you can control from Home
+Assistant: inputs that are a switch, and outputs. Nothing changes for existing
+installations. A listed port is shown even without a name in the SHX or in
+`labels`. A listed port that does not exist or is neither a switch input nor an
+output gets a warning in the app log. Changes need an app restart.
+
+Each listed port gets a select entity with **Auto**, **On**, and **Off**:
+
+- **Auto:** the SHX decides.
+- **On / Off for a switch input:** the SHX ignores the real switch and applies
+  its own rules (times, temperatures) as if the switch had this position. The
+  input's binary sensor shows this value, not the real switch.
+- **On / Off for an output:** the SHX ignores its own rules for this output,
+  including those that protect the heating (for example against frost or
+  overheating). **On** sets the output to its maximum. There is no time limit.
+
+> **Warning:** The SHX does not tell what an output drives. Do not list a port
+> unless you know what is connected to it, and never list inputs that are
+> safety, flow, or fault contacts.
+
+- The manual switches inside the controller still have priority (see
+  [Entities](#entities)).
+- The app stores your choices in `/data/controls.json` and sets them again each
+  time it starts or connects to the SHX again, because the SHX forgets them at a
+  restart. Only the choice made in Home Assistant counts: a change made on the
+  SHX itself stays and is shown by the select until the next start or reconnect,
+  when the app replaces it. After a power cut, this needs the MQTT broker too:
+  the app sets nothing until Home Assistant provides the broker. Known gap: a
+  restart of the SHX that falls completely between two polls is not noticed, so
+  the choice comes back only at the next connect.
+- Before removing a port from `controls` or uninstalling the app, select
+  **Auto**; otherwise the SHX stays in manual mode until it restarts. After
+  removal, the app forgets the choice and logs a warning at each connect for any
+  port in manual mode that is not listed.
+- A command takes effect between two polls, so it can take some seconds. The
+  state is published right after the write, and again after an extra poll.
+- If the SHX refuses a choice, the app logs an error, keeps running, and does
+  not repeat it until the next choice, start, or connect. If the SHX does not
+  answer a write, the connection ends and is opened again; after two writes
+  without an answer, the app stops setting that choice until you select an
+  option again or restart the app.
+- Commands are received only for listed ports. Anyone who can publish on the
+  MQTT broker can send commands.
+
 ### `device`
 
 The serial port that the SHX is connected to.
@@ -196,6 +254,6 @@ does not answer. The app then tries again and again, and its log asks you to
 check these options. If the serial adapter does not support a value, the app also
 tries again, and the log says that the driver did not apply it.
 
-Up to version 0.8.0, these three options were not in a group. The app ignores
+Before version 0.9.0, these three options were not in a group. The app ignores
 the old values, so set them again in this section and restart the app if yours
 are not the defaults.

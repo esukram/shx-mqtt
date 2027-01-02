@@ -8,11 +8,15 @@ import (
 // headerSize is the number of bytes before the data of a telegram.
 const headerSize = 9
 
-// A request is a complete read telegram and the size of the data in its reply.
+// writeOperation writes a record to the RAM of the controller. Its settings in
+// the EEPROM do not change.
+const writeOperation = 0x53
+
+// A request is a complete telegram and the size of the data in its reply.
 //
 // Some reads corrupt the memory of the controller. So a telegram is either a
 // constant or comes from readRecord, which refuses everything that is not known
-// to be safe. See docs/safety.md before you add one.
+// to be safe, or from writeRecord. See docs/safety.md before you add one.
 type request struct {
 	name     string
 	telegram string
@@ -78,9 +82,22 @@ func readRecord(recordType byte, index int) (request, error) {
 	return r, nil
 }
 
-// findReply returns the data of the first valid reply to r in received.
-// Everything else, such as noise and replies to other requests, is skipped.
+// writeRecord returns the request that replaces the record of read, which comes
+// from readRecord, with data.
+func writeRecord(read request, data []byte) request {
+	telegram := []byte{0x7f, 0x7f, 0x00, byte(len(data) + 6), writeOperation}
+	telegram = append(telegram, read.telegram[5:headerSize]...)
+	telegram = append(telegram, data...)
+	return request{name: read.name, telegram: string(append(telegram, checksum(telegram)))}
+}
+
+// findReply returns the data of the first valid reply to r in received. The
+// reply to a write has no data. Everything else, such as noise and replies to
+// other requests, is skipped.
 func (r request) findReply(received []byte) (data []byte, found bool) {
+	if r.telegram[4] == writeOperation {
+		return findTelegram(received, r.answer(0x01), 0)
+	}
 	length := r.dataSize + 6 // the bytes that follow the length field
 	header := "\x7f\x7f" + string([]byte{byte(length >> 8), byte(length)}) + r.telegram[4:headerSize]
 	return findTelegram(received, header, r.dataSize)
@@ -88,8 +105,13 @@ func (r request) findReply(received []byte) (data []byte, found bool) {
 
 // isRefused reports whether received contains a refusal of r.
 func (r request) isRefused(received []byte) bool {
-	_, found := findTelegram(received, "\x7f\x7f\x00\x07\x00"+r.telegram[5:headerSize]+"\xff", 0)
+	_, found := findTelegram(received, r.answer(0xff), 0)
 	return found
+}
+
+// answer returns the telegram with a status instead of data, without its checksum.
+func (r request) answer(status byte) string {
+	return "\x7f\x7f\x00\x07\x00" + r.telegram[5:headerSize] + string([]byte{status})
 }
 
 // findTelegram returns the data of the first telegram in received that has the

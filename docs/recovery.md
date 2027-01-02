@@ -3,8 +3,9 @@
 What the app does when the SHX, the serial port, or the MQTT broker fails. Back
 to [index.md](index.md).
 
-Implemented in `run` and `connect` in
-[`shx-mqtt/cmd/shx-mqtt/main.go`](../shx-mqtt/cmd/shx-mqtt/main.go).
+Implemented in `run`, `connect`, and `controls` in
+[`shx-mqtt/cmd/shx-mqtt/main.go`](../shx-mqtt/cmd/shx-mqtt/main.go) and
+[`shx-mqtt/cmd/shx-mqtt/controls.go`](../shx-mqtt/cmd/shx-mqtt/controls.go).
 
 ## Attempts
 
@@ -12,8 +13,9 @@ Implemented in `run` and `connect` in
   the ports and the names, updates `labels` in the Supervisor (see
   [mqtt.md](mqtt.md)), looks up the broker, connects to it, and polls until
   something fails. Nothing is kept from the attempt before, because the SHX can
-  come back with other settings. The only exception is which ports without a
-  name are already in the log, so that an outage does not repeat them. The app
+  come back with other settings. There are two exceptions: the control choices
+  (see below), and which ports without a name are already in the log, so that an
+  outage does not repeat them. The app
   reads the options it uses (`/data/options.json`) only once at startup.
 - Updating `labels` does not end the attempt when it fails: the app logs a
   warning and continues, because only the configuration page needs the detected
@@ -29,6 +31,23 @@ Implemented in `run` and `connect` in
   in one attempt. Fewer are not enough: one tick can already wait when the
   polling starts, and the next can follow at once. An SHX that always fails soon
   after the start would then get an attempt every second.
+- **Control choices:** the app stores each choice made in Home Assistant at once
+  in `/data/controls.json` (atomic replace, synced; if this fails, it tries to
+  delete the file, so that an older choice does not come back) and sets them
+  again at each start or reconnect to the SHX, because the SHX forgets them at a
+  restart. Only the choice made in Home Assistant counts, so a change made on the
+  SHX itself is replaced at the next start or reconnect. The app sets them only
+  after the Supervisor has returned a broker. Known gap: a restart of the SHX that
+  falls completely between two polls is not noticed, so the choice comes back only
+  at the next connect. After a port is removed from `controls`, the
+  app forgets its choice and logs a warning at each connect if it is still in
+  manual mode.
+- **Write errors:** if the SHX refuses a choice (`ErrNotSet`), the app logs an
+  error, keeps running, and does not repeat it until the next choice, start, or
+  connect. If the SHX does not answer a write (`ErrUnconfirmed`), the attempt
+  ends and the connection is opened again; after two writes without an answer,
+  the app stops setting that choice until the user selects an option again or
+  the app restarts.
 - [mqtt.md](mqtt.md) describes which broker failures end an attempt.
 
 ## Temporary and permanent errors
@@ -53,16 +72,37 @@ All other errors are temporary. Some of them are not obvious:
 
 ## First telegram after a failure
 
-An incomplete write is not repeated at once (see [telegrams.md](telegrams.md)),
-but the next attempt also sends a telegram, at least `1 s` later. It is always
-the firmware request. If the controller still waits for the rest of the old
-request, it sees a combination of both. After at least 4 bytes of the old
-request, so with its length, the combination is either the old allowed request
-or has a wrong checksum
+A telegram that was sent incompletely is not repeated at once (see
+[telegrams.md](telegrams.md)), but the next connection also sends a telegram. It
+is always the firmware request, and the app is silent for the `quietTime` of
+`10 s` before it, also when the app starts. When the app closes the port, it waits
+until the last telegram has left the adapter (`connection.go`).
+
+If the controller still waits for the rest of the old request, it sees a
+combination of both. For a write, this can be another valid write, see
+[Allowed writes in safety.md](safety.md#allowed-writes). For a read, it is safe:
+after at least 4 bytes of the old request, so with its length, the combination
+is either the old allowed request or has a wrong checksum
 (`TestFirmwareRequestIsSafeAfterIncompleteRequest`). After fewer bytes, it has a
 length that no request of the app has. We do not know how the controller handles
-such a telegram, or when it gives up waiting for the rest. This was the same
-when the app ended and was started again.
+such a telegram.
+
+**How long the controller waits:** measured on one real controller with firmware
+1.30, by sending telegrams in two parts with a pause:
+
+| Telegram | Parts (bytes) | Answered up to | No answer from |
+| --- | --- | --- | --- |
+| Firmware request | 5 + 5 | `3.38 s` | `3.38 s` |
+| Write of an input | 12 + 13 | `0.05 s` | `3.5 s` |
+| Write of an output | 12 + 19 | `0.05 s` | `3.5 s` |
+
+For the writes, no pause between these two was tried.
+
+So it waits about `3.4 s`. This varies a little: of two firmware requests with a
+pause of `3.376 s`, only one had an answer. After this time, the controller
+discards the first part, ignores the second one without a refusal, and answers
+the next complete telegram. Pauses of `10.5 s` also had no answer. The writes
+contained the record as it was, and no setting changed.
 
 ## What the SHX does after a restart
 
