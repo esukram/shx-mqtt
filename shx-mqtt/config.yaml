@@ -7,7 +7,6 @@ url: "https://github.com/esukram/shx-mqtt"
 arch:
   - aarch64
   - amd64
-stage: experimental
 supervisor_api_tcp: false
 services:
   - mqtt:need
