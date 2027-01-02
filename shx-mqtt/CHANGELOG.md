@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.9.0-rc.2
+
+Released on 2027-01-02. Release candidate with a new order of the options on the configuration page, to test together with the changes of 0.9.0-rc.1 before the final version. **If you changed `baud_rate`, `parity` or `stop_bits`, set them again after the update.** The new page is not tested in a running Home Assistant yet.
+
 ### Changed
 
 - (breaking) `baud_rate`, `parity` and `stop_bits` are now in the group `serial`, which the configuration page shows as the collapsed section "Serial port settings". If you use the defaults (`57600`, `none`, `1`), you do not need to change anything. Otherwise, set your values again in this section after the update and restart the app, because the old values are ignored and the SHX does not answer with wrong ones.
