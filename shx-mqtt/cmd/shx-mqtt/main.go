@@ -97,7 +97,7 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 		if errors.Is(err, shx.ErrNoReply) {
 			// Wrong options look the same as a controller that is switched off.
 			message = "the SHX does not answer, trying again after the delay; check that it is switched on, " +
-				"its cable, and the options device, baud_rate, parity and stop_bits"
+				"its cable, the option device, and the serial port settings baud_rate, parity and stop_bits"
 		}
 		log.Warn(message, "error", err, "delay", delay)
 		select {
@@ -169,14 +169,18 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 
 // options are the app options in config.yaml, which also defines the defaults.
 type options struct {
-	Device             string   `json:"device"`
-	BaudRate           string   `json:"baud_rate"`
-	Parity             string   `json:"parity"`
-	StopBits           string   `json:"stop_bits"`
-	PollInterval       string   `json:"poll_interval"` // in seconds
-	FilterTemperatures bool     `json:"filter_temperatures"`
-	Labels             []label  `json:"labels"`
-	Controls           []string `json:"controls"` // the ports that the user can control
+	PollInterval       string         `json:"poll_interval"` // in seconds
+	FilterTemperatures bool           `json:"filter_temperatures"`
+	Labels             []label        `json:"labels"`
+	Controls           []string       `json:"controls"` // the ports that the user can control
+	Device             string         `json:"device"`
+	Serial             serialSettings `json:"serial"`
+}
+
+type serialSettings struct {
+	BaudRate string `json:"baud_rate"`
+	Parity   string `json:"parity"`
+	StopBits string `json:"stop_bits"`
 }
 
 // labels returns the names of ports that the user has set.
@@ -207,10 +211,8 @@ func readOptions(optionsPath string) (options, error) {
 
 func openPort(log *slog.Logger, opts options) (*connection, error) {
 	log.Info("opening the serial port",
-		"device", opts.Device, "baud_rate", opts.BaudRate, "parity", opts.Parity, "stop_bits", opts.StopBits)
-	file, err := serial.Open(opts.Device, serial.Config{
-		BaudRate: opts.BaudRate, Parity: opts.Parity, StopBits: opts.StopBits,
-	})
+		"device", opts.Device, "baud_rate", opts.Serial.BaudRate, "parity", opts.Serial.Parity, "stop_bits", opts.Serial.StopBits)
+	file, err := serial.Open(opts.Device, serial.Config(opts.Serial))
 	if err != nil {
 		return nil, err
 	}

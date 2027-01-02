@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- (breaking) `baud_rate`, `parity` and `stop_bits` are now in the group `serial`, which the configuration page shows as the collapsed section "Serial port settings". If you use the defaults (`57600`, `none`, `1`), you do not need to change anything. Otherwise, set your values again in this section after the update and restart the app, because the old values are ignored and the SHX does not answer with wrong ones.
+- The configuration page now shows `poll_interval`, `filter_temperatures`, `labels` and `controls` first, and `device` and the serial port settings last.
+
 ## 0.9.0-rc.1
 
 Released on 2027-01-02. Release candidate to test the new `controls` option and the changed AppArmor profile before the final version. Long manual settings, and restoring them after a restart of the SHX, are not tested on a real SHX yet. If the app log shows `could not store the choices`, please report it in a GitHub issue with the app log.
