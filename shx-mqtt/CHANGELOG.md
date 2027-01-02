@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.9.0-rc.1
+
+Released on 2027-01-02. Release candidate to test the new `controls` option and the changed AppArmor profile before the final version. Long manual settings, and restoring them after a restart of the SHX, are not tested on a real SHX yet. If the app log shows `could not store the choices`, please report it in a GitHub issue with the app log.
+
 ### Added
 
 - New option `controls` (default empty): list switch inputs and outputs that you want to control from Home Assistant. Each listed port gets a select entity (`Auto`, `On`, `Off`) to switch between automatic and manual mode; existing installations need no change. The app stores your choices in `/data/controls.json` and sets them again after a restart or reconnect. See the app documentation before listing ports, especially outputs.
