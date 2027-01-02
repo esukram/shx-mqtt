@@ -1,16 +1,4 @@
 configuration:
-  device:
-    name: Serial port
-    description: The serial port that the SHX controller is connected to.
-  baud_rate:
-    name: Baud rate
-    description: Serial baud rate. Leave at 57600 unless the controller is configured differently.
-  parity:
-    name: Parity
-    description: Serial parity. Leave at none unless the controller is configured differently.
-  stop_bits:
-    name: Stop bits
-    description: Number of serial stop bits. Leave at 1 unless the controller is configured differently.
   poll_interval:
     name: Poll interval (seconds)
     description: How often the app reads the inputs and outputs. 15 shows changes sooner, but sends twice as many requests to the SHX as 30.
@@ -33,3 +21,18 @@ configuration:
   controls:
     name: Controls
     description: Switch inputs and outputs that you can control from Home Assistant (Auto, On, Off). Leave empty to only read.
+  device:
+    name: Serial port
+    description: The serial port that the SHX controller is connected to.
+  serial:
+    name: Serial port settings
+    fields:
+      baud_rate:
+        name: Baud rate
+        description: Serial baud rate. Leave at 57600 unless the controller is configured differently.
+      parity:
+        name: Parity
+        description: Serial parity. Leave at none unless the controller is configured differently.
+      stop_bits:
+        name: Stop bits
+        description: Number of serial stop bits. Leave at 1 unless the controller is configured differently.

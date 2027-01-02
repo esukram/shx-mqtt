@@ -7,7 +7,7 @@ the way it does. Back to [index.md](index.md).
 
 - Interface: RS232, default `57600` baud, `8` data bits, `none` parity, `1`
   stop bit (57600 8N1, matching the vendor default), no flow control.
-- Configurable app options (logged at startup together with the device):
+- App options in the group `serial` (logged at startup together with the device):
   - `baud_rate`: `9600`, `19200`, `38400`, `57600` (default), `115200`. `9600`
     is the lowest choice because the longest reply (212 bytes, see
     [records.md](records.md)) takes about a quarter of a second there, fitting
