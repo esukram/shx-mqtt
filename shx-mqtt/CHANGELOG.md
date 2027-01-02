@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- New option `controls` (default empty): list switch inputs and outputs that you want to control from Home Assistant. Each listed port gets a select entity (`Auto`, `On`, `Off`) to switch between automatic and manual mode; existing installations need no change. The app stores your choices in `/data/controls.json` and sets them again after a restart or reconnect. See the app documentation before listing ports, especially outputs.
+
+### Changed
+
+- Updated the AppArmor profile so the app can write `/data/controls.json` to store your control choices. Home Assistant's security rating for the app is expected to stay the same.
+- The app now waits 10 seconds before it sends the first request to the SHX, at each start and after each lost connection. So the entities become available a little later. This prevents the SHX from combining an interrupted command with the next request.
+
 ## 0.8.0
 
 Released on 2027-01-02. The new `filter_temperatures` option reduces flickering temperatures in Home Assistant.

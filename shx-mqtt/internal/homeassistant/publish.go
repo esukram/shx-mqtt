@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -60,10 +61,14 @@ const (
 	Percentage              // int
 	DialMode                // string, one of DialModes
 	Adjustment              // float64, in K
+	Control                 // string, one of ControlModes; the user can change it
 )
 
 // DialModes are the positions of the mode switch of a room dial.
 var DialModes = []string{"Auto", "Day", "Night", "Off"}
+
+// ControlModes are the options of a control.
+var ControlModes = []string{"Auto", "On", "Off"}
 
 // State has the values of all entities by key. A value is nil if it is not known.
 type State map[string]any
@@ -75,14 +80,16 @@ type message struct {
 
 // Publish connects to the broker and publishes system and each state from states
 // until ctx is done. After each reconnection, it publishes system and the last
-// state again. It fails only if the first connection fails. States must already
-// have the first state.
+// state again. It fails only if the first connection fails or if the broker does
+// not allow the app to receive commands. States must already
+// have the first state. It calls command, which must not block, for each option
+// that the user selects for a control.
 //
 // At the end, it closes the connection without an MQTT DISCONNECT, see dial. The
 // broker then sends the will, so that "offline" is always the last status. An
 // "offline" from the app could be overtaken by an "online" that the library
 // sends again after a reconnection.
-func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System, states <-chan State) error {
+func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System, states <-chan State, command func(key, option string)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	// The handler only signals, so that all publishing happens in the loop below.
 	connected := make(chan struct{}, 1)
@@ -129,6 +136,15 @@ func Publish(ctx context.Context, log *slog.Logger, broker Broker, system System
 			}
 			messages = []message{system.state(state)}
 		case <-connected:
+			// Before "online", so that no command is lost.
+			if err := subscribe(ctx, client, system, command); errors.Is(err, errSubscription) {
+				return err
+			} else if err != nil {
+				if ctx.Err() == nil {
+					log.Warn("could not subscribe to the commands", "error", err)
+				}
+				continue // the connection is broken, and the next one subscribes again
+			}
 			messages = []message{system.discovery(), system.state(state), {statusTopic, online}}
 			done = "published to Home Assistant"
 		case <-ctx.Done():
@@ -211,6 +227,40 @@ func (c connection) Close() error {
 	return c.Conn.Close()
 }
 
+var errSubscription = errors.New("the MQTT broker rejects the subscription to the commands")
+
+// subscribe receives the commands for the controls in system. Home Assistant
+// does not send them as retained messages, so a retained one is not from a user
+// who selects an option now.
+func subscribe(ctx context.Context, client mqtt.Client, system System, command func(key, option string)) error {
+	topics := map[string]byte{}
+	keys := map[string]string{}
+	for _, e := range system.Entities {
+		if e.Kind == Control {
+			topics[e.commandTopic()] = qos
+			keys[e.commandTopic()] = e.Key
+		}
+	}
+	if len(topics) == 0 {
+		return nil
+	}
+	token := client.SubscribeMultiple(topics, func(_ mqtt.Client, m mqtt.Message) {
+		if !m.Retained() {
+			command(keys[m.Topic()], string(m.Payload()))
+		}
+	})
+	if err := wait(ctx, token); err != nil {
+		return err
+	}
+	// The library does not report a rejected topic as an error.
+	for _, granted := range token.(*mqtt.SubscribeToken).Result() {
+		if granted > 2 {
+			return errSubscription
+		}
+	}
+	return nil
+}
+
 func publish(ctx context.Context, client mqtt.Client, messages ...message) error {
 	for _, m := range messages {
 		// Retained, so that Home Assistant gets them after its own restart.
@@ -263,6 +313,10 @@ func (s System) discovery() message {
 	})}
 }
 
+func (e Entity) commandTopic() string {
+	return id + "/" + e.Key + "/set"
+}
+
 func (e Entity) component() object {
 	c := object{
 		"platform":     "sensor",
@@ -286,6 +340,11 @@ func (e Entity) component() object {
 	case DialMode:
 		c["device_class"] = "enum"
 		c["options"] = DialModes
+	case Control:
+		c["platform"] = "select"
+		c["options"] = ControlModes
+		c["command_topic"] = e.commandTopic()
+		delete(c, "expire_after") // a select does not have it
 	case Adjustment:
 		c["unit_of_measurement"] = "K"
 		c["state_class"] = "measurement"

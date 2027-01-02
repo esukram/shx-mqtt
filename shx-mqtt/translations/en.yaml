@@ -30,3 +30,6 @@ configuration:
       name:
         name: Your name
         description: Replaces the name from the SHX in Home Assistant. Leave empty to keep the SHX name.
+  controls:
+    name: Controls
+    description: Switch inputs and outputs that you can control from Home Assistant (Auto, On, Off). Leave empty to only read.
