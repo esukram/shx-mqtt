@@ -86,6 +86,16 @@ breaking change.
   unpublished older one, so a slow broker never delays serial reads. Every poll
   is published even if nothing changed, which also corrects an old state that
   the MQTT library sends again after a reconnect.
+- **Temperature filter:** with the app option `filter_temperatures` (default
+  `false`), the app holds back changes below `1 K` until `4` reads in a row differ
+  from the published value, and then publishes the newest one. The reads do not
+  need to be equal, so a slow rise cannot block the filter. It is a count of reads
+  and not a time, because a flicker is a few wrong reads at any interval. Every
+  poll still publishes a state. Each temperature input has its own filter
+  ([`steady.go`](../shx-mqtt/cmd/shx-mqtt/steady.go)), which starts again in each
+  [attempt](recovery.md), but not after a reconnect to the broker only. See
+  [records.md](records.md#input-skz--0x0a-decimal-10) for the cause of the
+  flicker.
 - **Poll interval limits:** a poll interval must be longer than the `10 s`
   connect timeout of the broker. Otherwise three polls could succeed, and reset
   the delay after a failure (see [recovery.md](recovery.md)), before the broker

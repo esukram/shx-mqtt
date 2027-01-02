@@ -64,7 +64,7 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 	if !ok {
 		return fmt.Errorf("poll interval %q is not supported", opts.PollInterval)
 	}
-	log.Info("read the options", "poll_interval", interval)
+	log.Info("read the options", "poll_interval", interval, "filter_temperatures", opts.FilterTemperatures)
 	ticks := tick(interval)
 	delay := minDelay
 	stable := func() {
@@ -120,7 +120,7 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 	if err != nil {
 		return err
 	}
-	ports, named, state, err := findPorts(client, log, opts.labels(), logged)
+	ports, named, state, err := findPorts(client, log, opts.labels(), logged, opts.FilterTemperatures)
 	if err != nil {
 		return err
 	}
@@ -154,12 +154,13 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 
 // options are the app options in config.yaml, which also defines the defaults.
 type options struct {
-	Device       string  `json:"device"`
-	BaudRate     string  `json:"baud_rate"`
-	Parity       string  `json:"parity"`
-	StopBits     string  `json:"stop_bits"`
-	PollInterval string  `json:"poll_interval"` // in seconds
-	Labels       []label `json:"labels"`
+	Device             string  `json:"device"`
+	BaudRate           string  `json:"baud_rate"`
+	Parity             string  `json:"parity"`
+	StopBits           string  `json:"stop_bits"`
+	PollInterval       string  `json:"poll_interval"` // in seconds
+	FilterTemperatures bool    `json:"filter_temperatures"`
+	Labels             []label `json:"labels"`
 }
 
 // labels returns the names of ports that the user has set.

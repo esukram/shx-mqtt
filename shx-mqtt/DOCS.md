@@ -125,6 +125,25 @@ back to `30`.
 The app log shows the interval at startup, and after each connection to the SHX
 how long the first poll took (`finished the first poll`).
 
+### `filter_temperatures`
+
+Reduces how often temperatures flip between two neighboring values: `false`
+(default) or `true`. The SHX seems to measure in steps of about 0.5 °C. If the
+real temperature is between two steps, the value can flip between them at each
+read, for example between 20.0 and 20.6 °C.
+
+- With `false`, Home Assistant shows exactly what the SHX sends.
+- With `true`, a change of less than 1 °C shows up only after 4 reads in a row
+  differ from the shown value. This is 45 seconds later with a `poll_interval` of
+  `15`, and 90 seconds later with `30`. Until then, the shown value can be up to
+  0.9 °C off. Automations also see such a change later.
+- Changes of 1 °C or more, a missing sensor, and the first value after a start or
+  an outage of the SHX always show up at once.
+- A value that flips frequently can still change occasionally, though much less
+  often.
+- The option applies only to temperature inputs, not to the adjustment of a room
+  dial or to outputs.
+
 ### `labels`
 
 Optional list of ports and custom names (default: empty). Existing

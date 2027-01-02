@@ -14,6 +14,9 @@ configuration:
   poll_interval:
     name: Poll interval (seconds)
     description: How often the app reads the inputs and outputs. 15 shows changes sooner, but sends twice as many requests to the SHX as 30.
+  filter_temperatures:
+    name: Filter temperatures
+    description: Reduces how often temperatures flip between two neighboring values. Changes of less than 1 °C then show up 3 polls later.
   labels:
     name: Labels
     description: Custom names for inputs and outputs. After connecting, the app adds every supported port that has a name in the SHX. You can also add a port that has no name in the SHX.

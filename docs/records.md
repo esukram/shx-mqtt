@@ -92,6 +92,11 @@ The `vsi` field carries the 0-based record index:
     (full minus `-2.9`, middle `-0.1` to `0.0`, full plus `2.2`, so most likely
     kelvin added to the room setpoint; not documented by the vendor). The value
     moves by a few tenths while the mode switch is turned.
+- Temperatures seem to have a resolution of only about 0.5 to 0.6 K, although the
+  value is in tenths: on one real unit, two inputs flipped between two neighboring
+  values for minutes, without values in between. We assume that these are steps of
+  the analog-to-digital converter. See the temperature filter in
+  [mqtt.md](mqtt.md#publishing-last-will-reconnect-and-limits).
 - The vendor does not document the type codes; they are inferred
   from the inputs of one real system, so treat other codes as unknown.
 - Other fields:
