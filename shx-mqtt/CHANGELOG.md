@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The app is now marked as stable, so Home Assistant no longer shows the "Experimental" badge. Existing installations need no change.
 
+## 1.0.0
+
+Released on 2027-01-02. The first stable version. The app works exactly as 0.9.0, so users of 0.9.0 do not need to change anything. **If you update from a version before 0.9.0 and changed `baud_rate`, `parity` or `stop_bits`, set them again in the section "Serial port settings"** (see the notes of 0.9.0). Long manual settings, and restoring them after a restart of the SHX, are still not tested on a real SHX. Home Assistant still shows the "Experimental" badge for this version; a later update removes it.
+
+### Changed
+
+- From now on, breaking changes to the app options, the MQTT topics or the Home Assistant entities come only with a new major version.
+- The documentation now presents the app and shows an example dashboard.
+
 ## 0.9.0
 
 Released on 2027-01-02. You can now control outputs, such as pumps, from Home Assistant, and the configuration page shows the most important options first. **If you changed `baud_rate`, `parity` or `stop_bits`, set them again after the update.** Long manual settings, and restoring them after a restart of the SHX, are not tested on a real SHX yet.

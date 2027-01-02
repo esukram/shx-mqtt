@@ -210,3 +210,9 @@ The app passes some of this data on. Remove it before you share any of these:
 
 Use invented names and values in examples, such as `Example` and
 `< System  Example  >`.
+
+**Exception:** the repository owner can approve a screenshot of Home Assistant
+for the user documentation, even if it shows real port names, values and running
+times. It must never show anything that identifies a person or the site, such as
+a personal name, an address, the main screen texts, a code or a serial number.
+Name the approval in the pull request.
