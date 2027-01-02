@@ -1075,7 +1075,7 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	find := func(pattern string) string {
-		match := regexp.MustCompile("(?m)^ +" + pattern + "$").FindSubmatch(config)
+		match := regexp.MustCompile("(?m)^  " + pattern + "$").FindSubmatch(config)
 		if match == nil {
 			t.Fatalf("config.yaml has no %s", pattern)
 		}
@@ -1090,7 +1090,7 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 			ports = append(ports, fmt.Sprintf("Y%d.%d", board, number))
 		}
 	}
-	if got := find(`- port: list\((.*)\)\?`); got != strings.Join(ports, "|") {
+	if got := find(`  - port: list\((.*)\)\?`); got != strings.Join(ports, "|") {
 		t.Errorf("got ports %s, want %v", got, ports)
 	}
 	if got := find(`poll_interval: "(.*)"`); got != "30" {
@@ -1102,8 +1102,9 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 	if got := find(`filter_temperatures: (.*)`); got != "false" {
 		t.Errorf("got default %s for the filter, want false", got)
 	}
+	const group = `serial:\n(?:    .*\n)*    `
 	defaults := serial.Config{
-		BaudRate: find(`baud_rate: "(.*)"`), Parity: find(`parity: (\w+)`), StopBits: find(`stop_bits: "(.*)"`),
+		BaudRate: find(group + `baud_rate: "(.*)"`), Parity: find(group + `parity: (\w+)`), StopBits: find(group + `stop_bits: "(.*)"`),
 	}
 	if want := (serial.Config{BaudRate: "57600", Parity: "none", StopBits: "1"}); defaults != want {
 		t.Errorf("got defaults %v, want %v", defaults, want)
@@ -1113,7 +1114,7 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 		"parity":    func(c *serial.Config, v string) { c.Parity = v },
 		"stop_bits": func(c *serial.Config, v string) { c.StopBits = v },
 	} {
-		for value := range strings.SplitSeq(find(option+`: list\((.*)\)`), "|") {
+		for value := range strings.SplitSeq(find(group+option+`: list\((.*)\)`), "|") {
 			c := defaults
 			set(&c, value)
 			// The values are checked before the port is opened.

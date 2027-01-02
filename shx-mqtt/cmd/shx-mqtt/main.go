@@ -88,7 +88,7 @@ func run(ctx context.Context, log *slog.Logger, optionsPath, supervisorURL strin
 		if errors.Is(err, shx.ErrNoReply) {
 			// Wrong options look the same as a controller that is switched off.
 			message = "the SHX does not answer, trying again after the delay; check that it is switched on, " +
-				"its cable, and the options device, baud_rate, parity and stop_bits"
+				"its cable, the option device, and the serial port settings baud_rate, parity and stop_bits"
 		}
 		log.Warn(message, "error", err, "delay", delay)
 		select {
