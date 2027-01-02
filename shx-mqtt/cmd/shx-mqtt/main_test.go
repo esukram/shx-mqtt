@@ -336,6 +336,13 @@ func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels strin
 
 func startAppOn(t *testing.T, port *serialPort, supervisorURL, labels string) app {
 	t.Helper()
+	return startAppWith(t, port, supervisorURL, writeOptions(t, fmt.Sprintf(
+		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "labels": %s}`, port.path, labels)))
+}
+
+// startAppWith is like startAppOn, but with the path of all options.
+func startAppWith(t *testing.T, port *serialPort, supervisorURL, options string) app {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	log := new(logBuffer)
@@ -360,8 +367,6 @@ func startAppOn(t *testing.T, port *serialPort, supervisorURL, labels string) ap
 		delays <- d
 		return retry
 	}
-	options := writeOptions(t, fmt.Sprintf(
-		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "labels": %s}`, port.path, labels))
 	tick := func(time.Duration) <-chan time.Time { return poll }
 	go func() { done <- run(ctx, slog.New(handler), options, supervisorURL, tick, after) }()
 	return app{port: port, log: log, poll: poll, delays: delays, retry: retry, done: done, stop: func() error {
@@ -471,7 +476,7 @@ func TestAppPublishesPorts(t *testing.T) {
 	if err := app.stop(); err != nil {
 		t.Error(err)
 	}
-	want := `level=INFO msg="read the options" poll_interval=30s
+	want := `level=INFO msg="read the options" poll_interval=30s filter_temperatures=false
 level=INFO msg="opening the serial port" device=PORT baud_rate=57600 parity=none stop_bits=1
 level=INFO msg="connected to the SHX" firmware=1.30
 level=INFO msg="main screen" line1="SOLARier VULCANO SHX" line2="< System  Example  >"
@@ -503,6 +508,43 @@ level=INFO msg="finished the first poll" duration=DURATION
 	// Home Assistant gets the retained messages when it starts later.
 	if n := len(broker.Topics.Messages("homeassistant/#")) + len(broker.Topics.Messages("shx-mqtt/#")); n != 3 {
 		t.Errorf("got %d retained messages, want 3", n)
+	}
+}
+
+// Without the option, the app must publish what the controller sends. The option
+// must not delay the adjustment of a room dial, or mix the values of two inputs.
+func TestAppFiltersTemperatures(t *testing.T) {
+	for option, want := range map[string][]string{
+		"false": {"20", "20.6", "20.6", "20.6", "20.6"},
+		"true":  {"20", "20", "20", "20", "20.6"},
+	} {
+		t.Run(option, func(t *testing.T) {
+			broker := startBroker(t)
+			port := newSerialPort(t)
+			port.plugIn(t, system(1, records{
+				input(0, 1): {shxtest.Input(temperature, 12, 0, 200), shxtest.Input(temperature, 12, 0, 206)},
+				input(0, 2): {shxtest.Input(roomDial, 12, 0, 0), shxtest.Input(roomDial, 12, 0, 5)},
+				input(0, 3): {shxtest.Input(temperature, 12, 0, 205)},
+			}, shxtest.Firmware130, shxtest.Firmware130, shxtest.Firmware130, shxtest.Firmware130))
+			app := startAppWith(t, port, startSupervisor(t, brokerReply(broker.address, "secret")), writeOptions(t, fmt.Sprintf(
+				`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "filter_temperatures": %s}`, port.path, option)))
+			state := func(temperature, adjustment string) string {
+				return stateMessage(fmt.Sprintf(`,"x0_1":%s,"x0_2":"Auto","x0_2_adjustment":%s,"x0_3":20.5`, temperature, adjustment))
+			}
+			broker.expect(t, discoveryMessage(
+				sensorComponent("x0_1", "X0.1", `"device_class":"temperature",`, "°C"),
+				dialComponent("x0_2", "X0.2"),
+				sensorComponent("x0_2_adjustment", "X0.2 adjustment", "", "K"),
+				sensorComponent("x0_3", "X0.3", `"device_class":"temperature",`, "°C"),
+			), state(want[0], "0"), onlineMessage)
+			for _, temperature := range want[1:] {
+				app.poll <- time.Time{}
+				broker.expect(t, state(temperature, "0.5"))
+			}
+			if err := app.stop(); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 
@@ -1056,6 +1098,9 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 	}
 	if got := find(`poll_interval: list\((.*)\)`); got != "15|30" { // see TestAppUsesPollInterval
 		t.Errorf("got poll intervals %s, want 15|30", got)
+	}
+	if got := find(`filter_temperatures: (.*)`); got != "false" {
+		t.Errorf("got default %s for the filter, want false", got)
 	}
 	defaults := serial.Config{
 		BaudRate: find(`baud_rate: "(.*)"`), Parity: find(`parity: (\w+)`), StopBits: find(`stop_bits: "(.*)"`),

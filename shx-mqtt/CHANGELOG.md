@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- New option `filter_temperatures` (off by default): reduces how often temperatures flip between two neighboring values, such as 20.0 and 20.6 °C. When enabled, a change of less than 1 °C shows up only after 4 reads in a row differ from the shown value (at least 45 or 90 seconds later, depending on `poll_interval`). Changes of 1 °C or more still show up at once.
+
 ## 0.7.0
 
 Released on 2027-01-01. The new `poll_interval` option lets you update the entities every 15 seconds instead of every 30, and the app log now helps you to find unnamed ports and the reasons for failed broker connections.

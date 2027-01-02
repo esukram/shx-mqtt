@@ -26,6 +26,7 @@ type finder struct {
 	log    *slog.Logger
 	labels map[string]string // the names that the user has set, by port
 	logged map[string]bool   // the ports without a name that are already in the log
+	steady bool              // filter the temperatures
 	named  []label           // the ports that have a name in the controller
 	ports  []port
 	state  homeassistant.State
@@ -33,9 +34,10 @@ type finder struct {
 
 // findPorts reads all inputs and outputs, and returns those that have a name in
 // the controller or a label. Named are only those with a name in the controller.
-// It logs the others, except those in logged, and adds them to it.
-func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string, logged map[string]bool) (ports []port, named []label, state homeassistant.State, err error) {
-	f := finder{client: client, log: log, labels: labels, logged: logged, state: homeassistant.State{}}
+// It logs the others, except those in logged, and adds them to it. With steady,
+// the ports filter their temperatures.
+func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string, logged map[string]bool, steady bool) (ports []port, named []label, state homeassistant.State, err error) {
+	f := finder{client: client, log: log, labels: labels, logged: logged, steady: steady, state: homeassistant.State{}}
 	boards := 1
 	second, err := client.HasSecondBoard()
 	if err != nil {
@@ -91,7 +93,11 @@ func (f *finder) input(board, number int) error {
 			Key: key(id) + "_adjustment", Name: name + " adjustment", Kind: homeassistant.Adjustment,
 		})
 	}
+	var filter steady
 	values := func(input shx.Input) homeassistant.State {
+		if f.steady && kind == homeassistant.Temperature {
+			input.Value = filter.next(input.Value)
+		}
 		state := homeassistant.State{}
 		for _, e := range entities {
 			state[e.Key] = inputValue(e.Kind, input)
