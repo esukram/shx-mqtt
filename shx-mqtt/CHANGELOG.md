@@ -5,29 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-### Changed
+## 0.9.0
 
-- (breaking, only for 0.9.0-rc.1 and 0.9.0-rc.2) The `controls` option now accepts only outputs (`Y`), such as pumps. Inputs (`X`) are mostly sensors and can only be read. If you have listed an input, set it to `Auto` and remove it from the list before the update.
+Released on 2027-01-02. You can now control outputs, such as pumps, from Home Assistant, and the configuration page shows the most important options first. **If you changed `baud_rate`, `parity` or `stop_bits`, set them again after the update.** Long manual settings, and restoring them after a restart of the SHX, are not tested on a real SHX yet.
 
-## 0.9.0-rc.2
+### Added
 
-Released on 2027-01-02. Release candidate with a new order of the options on the configuration page, to test together with the changes of 0.9.0-rc.1 before the final version. **If you changed `baud_rate`, `parity` or `stop_bits`, set them again after the update.** The new page is not tested in a running Home Assistant yet.
+- New option `controls` (default empty): list outputs (`Y`) that you want to control from Home Assistant. Each listed output gets a select entity (`Auto`, `On`, `Off`) to switch between automatic and manual mode; existing installations need no change. With `On` and `Off`, the SHX ignores its own rules for this output, including those that protect the heating. The app stores your choices in `/data/controls.json` and sets them again after a restart or reconnect. See the app documentation before listing outputs.
 
 ### Changed
 
 - (breaking) `baud_rate`, `parity` and `stop_bits` are now in the group `serial`, which the configuration page shows as the collapsed section "Serial port settings". If you use the defaults (`57600`, `none`, `1`), you do not need to change anything. Otherwise, set your values again in this section after the update and restart the app, because the old values are ignored and the SHX does not answer with wrong ones.
 - The configuration page now shows `poll_interval`, `filter_temperatures`, `labels` and `controls` first, and `device` and the serial port settings last.
-
-## 0.9.0-rc.1
-
-Released on 2027-01-02. Release candidate to test the new `controls` option and the changed AppArmor profile before the final version. Long manual settings, and restoring them after a restart of the SHX, are not tested on a real SHX yet. If the app log shows `could not store the choices`, please report it in a GitHub issue with the app log.
-
-### Added
-
-- New option `controls` (default empty): list switch inputs and outputs that you want to control from Home Assistant. Each listed port gets a select entity (`Auto`, `On`, `Off`) to switch between automatic and manual mode; existing installations need no change. The app stores your choices in `/data/controls.json` and sets them again after a restart or reconnect. See the app documentation before listing ports, especially outputs.
-
-### Changed
-
 - Updated the AppArmor profile so the app can write `/data/controls.json` to store your control choices. Home Assistant's security rating for the app is expected to stay the same.
 - The app now waits 10 seconds before it sends the first request to the SHX, at each start and after each lost connection. So the entities become available a little later. This prevents the SHX from combining an interrupted command with the next request.
 
