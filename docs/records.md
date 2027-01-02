@@ -111,12 +111,11 @@ The `vsi` field carries the 0-based record index:
   | `9` | 2 | Sensor offset, signed, in tenths. The value at offset `13` already includes it (verified). |
   | `11` | 1 | Always `0` |
 
-- Setting a switch input (`Client.SetInput`, see
-  [Allowed writes in safety.md](safety.md#allowed-writes)) changes only offset
-  `0` and (for `On`/`Off`) offsets `7..8`. `Auto` keeps the manual value, which
-  then has no effect (so after `Off` and then `Auto`, it stays `0`). While in
-  manual mode, the value at offset `13` is the manual value; the position of the
-  real switch is not visible.
+- While a switch input is in manual mode, the value at offset `13` is the manual
+  value; the position of the real switch is not visible. The controller then
+  applies its own rules to this value (tested on one real controller). The app
+  never writes to inputs, see
+  [Allowed writes in safety.md](safety.md#allowed-writes).
 
 ## Output (`skz = 0x09`, decimal 9)
 

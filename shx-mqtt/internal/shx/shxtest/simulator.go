@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"testing"
 	"time"
 )
@@ -74,27 +73,16 @@ func (r Record) safe() bool {
 
 // writable reports whether the app may write data to the record. Sent is what the
 // simulator has sent last for it. The app may only change the operating mode and
-// the manual value, and only for outputs and for inputs that are a switch.
+// the manual value, and only for outputs.
 func (r Record) writable(data, sent string) bool {
-	if !r.safe() || sent == "" || len(data) != len(sent) {
+	if r.Type != 0x09 || !r.safe() || sent == "" || len(data) != len(sent) || data[4] > 100 {
 		return false
 	}
-	var start, end int // of the manual value
-	var on string
-	switch {
-	case r.Type == 0x0a && data[1] == 0:
-		start, end, on = 7, 9, "\x03\xe8"
-	case r.Type == 0x09 && data[4] <= 100:
-		start, end, on = 5, 6, data[4:5]
-	default:
-		return false
-	}
-	manual, off := data[start:end], strings.Repeat("\x00", end-start)
 	switch data[0] {
 	case 0: // automatic
 		return data[1:] == sent[1:]
 	case 1:
-		return (manual == on || manual == off) && data[1:start] == sent[1:start] && data[end:] == sent[end:]
+		return (data[5] == data[4] || data[5] == 0) && data[1:5] == sent[1:5] && data[6:] == sent[6:]
 	}
 	return false
 }

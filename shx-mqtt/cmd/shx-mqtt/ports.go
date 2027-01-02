@@ -71,7 +71,7 @@ func findPorts(client *shx.Client, log *slog.Logger, labels map[string]string, c
 	}
 	for _, id := range controls {
 		if _, found := f.state[controlKey(id)]; !found {
-			log.Warn("cannot control the port: it does not exist or is not a switch or an output", "port", id)
+			log.Warn("cannot control the port: it does not exist or is not an output", "port", id)
 		}
 	}
 	return f.ports, f.named, f.state, nil
@@ -84,8 +84,7 @@ func (f *finder) input(board, number int) error {
 		return err
 	}
 	kind, known := inputKinds[input.Type]
-	controlled := input.Type == shx.Switch && f.controlled(id, input.Mode)
-	if input.NameID == 0 && f.labels[id] == "" && !controlled {
+	if input.NameID == 0 && f.labels[id] == "" {
 		if known && input.Value != nil {
 			f.logUnnamed(id, kind, inputValue(kind, input))
 		}
@@ -105,9 +104,6 @@ func (f *finder) input(board, number int) error {
 			Key: key(id) + "_adjustment", Name: name + " adjustment", Kind: homeassistant.Adjustment,
 		})
 	}
-	if controlled {
-		entities = append(entities, controlEntity(id, name))
-	}
 	var filter steady
 	values := func(input shx.Input) homeassistant.State {
 		if f.steady && kind == homeassistant.Temperature {
@@ -115,23 +111,14 @@ func (f *finder) input(board, number int) error {
 		}
 		state := homeassistant.State{}
 		for _, e := range entities {
-			if e.Kind == homeassistant.Control {
-				state[e.Key] = modeValue(input.Mode)
-				continue
-			}
 			state[e.Key] = inputValue(e.Kind, input)
 		}
 		return state
 	}
-	p := port{entities: entities, read: func() (homeassistant.State, error) {
+	f.add(port{entities: entities, read: func() (homeassistant.State, error) {
 		input, err := f.client.Input(board, number)
 		return values(input), err
-	}}
-	if controlled {
-		p.control = controlKey(id)
-		p.set = func(mode shx.Mode) error { return f.client.SetInput(board, number, mode) }
-	}
-	f.add(p, values(input))
+	}}, values(input))
 	return nil
 }
 
@@ -186,8 +173,8 @@ func (f *finder) logUnnamed(id string, kind homeassistant.Kind, value any) {
 	f.log.Info("port without a name", "port", id, "kind", kindNames[kind], "value", value)
 }
 
-// controlled reports whether the user can control the port. If not, but the port
-// is in a manual mode, nobody would see in Home Assistant why it does not react.
+// controlled reports whether the user can control an output. If not, but it is
+// in a manual mode, nobody would see in Home Assistant why it does not react.
 func (f *finder) controlled(id string, mode shx.Mode) bool {
 	if slices.Contains(f.controls, id) {
 		return true

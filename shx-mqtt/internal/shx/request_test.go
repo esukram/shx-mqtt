@@ -194,35 +194,27 @@ func TestFirmwareRequestIsSafeAfterIncompleteRequest(t *testing.T) {
 }
 
 // The telegrams are written out, so that a mistake in the layout makes the test
-// fail. The records are those of X1.10 and Y1.5.
+// fail. The record is that of Y1.5.
 func TestWriteRecordTelegrams(t *testing.T) {
-	const (
-		input  = "\x00\x00\x8e\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00"
-		output = "\x00\x00\x8e\x1e\x50\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14"
-	)
+	const settings = "\x00\x8e\x1e\x50" // after the operating mode, and before the manual value
+	const values = "\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14"
 	for name, tt := range map[string]struct {
-		recordType byte
-		index      int
-		record     string
-		mode       Mode
-		want       string
+		record string
+		mode   Mode
+		want   string
 	}{
-		"input on": {inputRecord, 25, input, On,
-			"\x7f\x7f\x00\x15\x53\x0a\x00\x19\x00\x01\x00\x8e\x00\x00\x04\x00\x03\xe8\x00\x00\x00\x00\x00\x00\x08"},
-		"input off": {inputRecord, 25, input, Off,
-			"\x7f\x7f\x00\x15\x53\x0a\x00\x19\x00\x01\x00\x8e\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1d"},
-		"input auto": {inputRecord, 25, "\x01" + input[1:], Auto,
-			"\x7f\x7f\x00\x15\x53\x0a\x00\x19\x00\x00\x00\x8e\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1c"},
-		"output on": {outputRecord, 16, output, On,
+		"on": {"\x00" + settings + "\x64" + values, On,
 			"\x7f\x7f\x00\x1b\x53\x09\x00\x10\x00\x01\x00\x8e\x1e\x50\x50\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14\x17"},
-		"output off": {outputRecord, 16, output, Off,
+		"off": {"\x00" + settings + "\x64" + values, Off,
 			"\x7f\x7f\x00\x1b\x53\x09\x00\x10\x00\x01\x00\x8e\x1e\x50\x00\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14\xc7"},
+		"auto": {"\x01" + settings + "\x50" + values, Auto,
+			"\x7f\x7f\x00\x1b\x53\x09\x00\x10\x00\x00\x00\x8e\x1e\x50\x50\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14\x16"},
 	} {
-		read, err := readRecord(tt.recordType, tt.index)
+		read, err := readRecord(outputRecord, 16)
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, err := withMode(tt.recordType, []byte(tt.record), tt.mode)
+		data, err := withMode([]byte(tt.record), tt.mode)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -234,14 +226,13 @@ func TestWriteRecordTelegrams(t *testing.T) {
 
 func TestDecodeMode(t *testing.T) {
 	for _, tt := range []struct {
-		operatingMode   byte
-		manualValue, on int
-		want            Mode
+		operatingMode, manualValue, maximum byte
+		want                                Mode
 	}{
-		{0, 1000, 1000, Auto}, {1, 1000, 1000, On}, {1, 0, 1000, Off},
+		{0, 100, 100, Auto}, {1, 100, 100, On}, {1, 0, 100, Off},
 		{1, 30, 100, UnknownMode}, {1, 0, 0, Off}, {2, 0, 100, UnknownMode},
 	} {
-		if got := decodeMode(tt.operatingMode, tt.manualValue, tt.on); got != tt.want {
+		if got := decodeMode(tt.operatingMode, tt.manualValue, tt.maximum); got != tt.want {
 			t.Errorf("%+v: got %d", tt, got)
 		}
 	}
