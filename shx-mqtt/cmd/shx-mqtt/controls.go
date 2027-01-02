@@ -203,7 +203,7 @@ func writeFile(path string, content map[string]string) error {
 	return errors.Join(dir.Sync(), dir.Close())
 }
 
-// controlKey returns the key of the control of a port: x0_1_control for X0.1.
+// controlKey returns the key of the control of a port: y0_1_control for Y0.1.
 func controlKey(id string) string {
 	return key(id) + "_control"
 }

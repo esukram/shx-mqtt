@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- (breaking, only for 0.9.0-rc.1 and 0.9.0-rc.2) The `controls` option now accepts only outputs (`Y`), such as pumps. Inputs (`X`) are mostly sensors and can only be read. If you have listed an input, set it to `Auto` and remove it from the list before the update.
+
 ## 0.9.0-rc.2
 
 Released on 2027-01-02. Release candidate with a new order of the options on the configuration page, to test together with the changes of 0.9.0-rc.1 before the final version. **If you changed `baud_rate`, `parity` or `stop_bits`, set them again after the update.** The new page is not tested in a running Home Assistant yet.

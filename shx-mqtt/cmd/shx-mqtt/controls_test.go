@@ -16,11 +16,10 @@ import (
 	"github.com/esukram/shx-mqtt/shx-mqtt/internal/shx/shxtest"
 )
 
-// The records of a switch that is off and of an output, both without a name.
+// The records of an output without a name.
 const (
-	switchAuto = "\x00\x00\x00\x00\x00\x04\x00\x03\xe8\x00\x00\x00\x00\x00\x00"
-	switchOn   = "\x01\x00\x00\x00\x00\x04\x00\x03\xe8\x00\x00\x00\x00\x03\xe8"
 	outputAuto = "\x00\x00\x00\x64\x64\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x00\x00\x00\x0c\x0f\x06\x14"
+	outputOn   = "\x01\x00\x00\x64\x64\x64\x00\x00\x00\x02\x00\xef\x1e\x00\x64\x00\x00\x0c\x0f\x06\x14"
 )
 
 func controlComponent(key, name string) string {
@@ -72,29 +71,29 @@ func TestAppControlsPorts(t *testing.T) {
 	broker := startBroker(t)
 	replies := system(2, records{
 		input(0, 14): {shxtest.Input(temperature, 12, 0, 215)},
-		input(1, 10): {switchAuto},
-		input(1, 11): {switchOn},
+		output(1, 4): {outputAuto},
 		output(1, 5): {outputAuto},
+		output(1, 6): {outputOn},
 	}, ok, ok, ok, ok) // two for each command: before the write, and in the poll after it
 	replies.Writes = []string{shxtest.Accept, shxtest.Accept}
 	app := startApp(t, replies, startSupervisor(t, brokerReply(broker.address, "secret")),
-		`[{"port": "Y1.5", "name": "Label"}], "controls": ["X1.10", "Y1.5", "X0.14", "Y0.9"]`)
-	state := func(x, y string) string {
-		return stateMessage(fmt.Sprintf(`,"x0_14":21.5,"x1_10":"OFF","x1_10_control":%q,"y1_5":"OFF","y1_5_control":%q`, x, y))
+		`[{"port": "Y1.5", "name": "Label"}], "controls": ["Y1.4", "Y1.5", "X0.14", "Y0.9"]`)
+	state := func(first, second string) string {
+		return stateMessage(fmt.Sprintf(`,"x0_14":21.5,"y1_4":"OFF","y1_4_control":%q,"y1_5":"OFF","y1_5_control":%q`, first, second))
 	}
 	broker.expect(t, discoveryMessage(
 		sensorComponent("x0_14", "X0.14", `"device_class":"temperature",`, "°C"),
-		onOffComponent("x1_10", "X1.10"), controlComponent("x1_10_control", "X1.10 control"),
+		onOffComponent("y1_4", "Y1.4"), controlComponent("y1_4_control", "Y1.4 control"),
 		onOffComponent("y1_5", "Label"), controlComponent("y1_5_control", "Label control"),
 	), state("Auto", "Auto"), onlineMessage)
 	for _, text := range []string{
-		`msg="the port is in manual mode, but not in the option controls" port=X1.11 mode=On`,
-		`is not a switch or an output" port=X0.14`, `is not a switch or an output" port=Y0.9`,
+		`msg="the port is in manual mode, but not in the option controls" port=Y1.6 mode=On`,
+		`is not an output" port=X0.14`, `is not an output" port=Y0.9`,
 	} {
 		app.log.waitFor(t, text)
 	}
 
-	broker.selectOption(t, "x1_10_control", "On")
+	broker.selectOption(t, "y1_4_control", "On")
 	broker.expect(t, state("On", "Auto"), state("On", "Auto"))
 	broker.selectOption(t, "y1_5_control", "toggle")
 	app.log.waitFor(t, `msg="ignoring an unknown option" control=y1_5_control option=toggle`)
