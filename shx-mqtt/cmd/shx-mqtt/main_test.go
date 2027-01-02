@@ -43,7 +43,7 @@ func writeOptions(t *testing.T, content string) (path string) {
 
 func serialOptions(t *testing.T, device string) (path string) {
 	t.Helper()
-	return writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30"}`, device))
+	return writeOptions(t, fmt.Sprintf(`{"device": %q, "serial": {"baud_rate": "57600", "parity": "none", "stop_bits": "1"}, "poll_interval": "30"}`, device))
 }
 
 // bootNoise is not a reply. The real controller also sends other data while it
@@ -337,7 +337,7 @@ func startApp(t *testing.T, replies shxtest.Replies, supervisorURL, labels strin
 func startAppOn(t *testing.T, port *serialPort, supervisorURL, labels string) app {
 	t.Helper()
 	return startAppWith(t, port, supervisorURL, writeOptions(t, fmt.Sprintf(
-		`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "labels": %s}`, port.path, labels)))
+		`{"device": %q, "serial": {"baud_rate": "57600", "parity": "none", "stop_bits": "1"}, "poll_interval": "30", "labels": %s}`, port.path, labels)))
 }
 
 // startAppWith is like startAppOn, but with the path of all options.
@@ -527,7 +527,7 @@ func TestAppFiltersTemperatures(t *testing.T) {
 				input(0, 3): {shxtest.Input(temperature, 12, 0, 205)},
 			}, shxtest.Firmware130, shxtest.Firmware130, shxtest.Firmware130, shxtest.Firmware130))
 			app := startAppWith(t, port, startSupervisor(t, brokerReply(broker.address, "secret")), writeOptions(t, fmt.Sprintf(
-				`{"device": %q, "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "30", "filter_temperatures": %s}`, port.path, option)))
+				`{"device": %q, "serial": {"baud_rate": "57600", "parity": "none", "stop_bits": "1"}, "poll_interval": "30", "filter_temperatures": %s}`, port.path, option)))
 			state := func(temperature, adjustment string) string {
 				return stateMessage(fmt.Sprintf(`,"x0_1":%s,"x0_2":"Auto","x0_2_adjustment":%s,"x0_3":20.5`, temperature, adjustment))
 			}
@@ -829,8 +829,8 @@ func TestAppFailsOnInvalidOptions(t *testing.T) {
 	for name, options := range map[string]string{
 		"not JSON":      `{`,
 		"no device":     `{"device": null}`,
-		"baud rate":     `{"device": "/missing", "baud_rate": "1", "parity": "none", "stop_bits": "1", "poll_interval": "30"}`,
-		"poll interval": `{"device": "/missing", "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": "10"}`,
+		"baud rate":     `{"device": "/missing", "serial": {"baud_rate": "1", "parity": "none", "stop_bits": "1"}, "poll_interval": "30"}`,
+		"poll interval": `{"device": "/missing", "serial": {"baud_rate": "57600", "parity": "none", "stop_bits": "1"}, "poll_interval": "10"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			after := func(time.Duration) <-chan time.Time {
@@ -850,7 +850,7 @@ func TestAppFailsOnInvalidOptions(t *testing.T) {
 // error from the system call. A pseudo terminal does the same with a parity.
 func TestAppTriesAgainWhenDriverIgnoresOptions(t *testing.T) {
 	path, _ := serialtest.NewPort(t)
-	options := writeOptions(t, fmt.Sprintf(`{"device": %q, "baud_rate": "57600", "parity": "even", "stop_bits": "1", "poll_interval": "30"}`, path))
+	options := writeOptions(t, fmt.Sprintf(`{"device": %q, "serial": {"baud_rate": "57600", "parity": "even", "stop_bits": "1"}, "poll_interval": "30"}`, path))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	log := new(logBuffer)
@@ -1025,8 +1025,8 @@ func TestAppStopsDuringRead(t *testing.T) {
 }
 
 func TestReadOptions(t *testing.T) {
-	got, err := readOptions(writeOptions(t, `{"device": "/dev/ttyUSB0", "baud_rate": "9600", "parity": "even", "stop_bits": "2", "labels": [{"port": "X0.1", "name": "Label A"}, {"port": "X0.1", "shx_name": "Name A"}]}`))
-	if err != nil || got.Device != "/dev/ttyUSB0" || got.BaudRate != "9600" || got.Parity != "even" || got.StopBits != "2" ||
+	got, err := readOptions(writeOptions(t, `{"device": "/dev/ttyUSB0", "serial": {"baud_rate": "9600", "parity": "even", "stop_bits": "2"}, "labels": [{"port": "X0.1", "name": "Label A"}, {"port": "X0.1", "shx_name": "Name A"}]}`))
+	if err != nil || got.Device != "/dev/ttyUSB0" || got.Serial != (serialSettings{BaudRate: "9600", Parity: "even", StopBits: "2"}) ||
 		len(got.labels()) != 1 || got.labels()["X0.1"] != "Label A" {
 		t.Errorf("got %v, %v", got, err)
 	}
@@ -1040,9 +1040,9 @@ func TestReadOptions(t *testing.T) {
 // Each invalid value must reach the serial port, which rejects it.
 func TestAppUsesSerialOptions(t *testing.T) {
 	for want, opts := range map[string]options{
-		`baud rate "x"`: {Device: "/missing", BaudRate: "x", Parity: "none", StopBits: "1"},
-		`parity "x"`:    {Device: "/missing", BaudRate: "57600", Parity: "x", StopBits: "1"},
-		`"x" stop bits`: {Device: "/missing", BaudRate: "57600", Parity: "none", StopBits: "x"},
+		`baud rate "x"`: {Device: "/missing", Serial: serialSettings{BaudRate: "x", Parity: "none", StopBits: "1"}},
+		`parity "x"`:    {Device: "/missing", Serial: serialSettings{BaudRate: "57600", Parity: "x", StopBits: "1"}},
+		`"x" stop bits`: {Device: "/missing", Serial: serialSettings{BaudRate: "57600", Parity: "none", StopBits: "x"}},
 	} {
 		if _, err := openPort(slog.New(slog.DiscardHandler), opts); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want error with %s", err, want)
@@ -1060,7 +1060,7 @@ func TestAppUsesPollInterval(t *testing.T) {
 			return nil
 		}
 		options := writeOptions(t, fmt.Sprintf(
-			`{"device": "/missing", "baud_rate": "57600", "parity": "none", "stop_bits": "1", "poll_interval": %q}`, option))
+			`{"device": "/missing", "serial": {"baud_rate": "57600", "parity": "none", "stop_bits": "1"}, "poll_interval": %q}`, option))
 		if err := run(ctx, slog.New(slog.DiscardHandler), options, "unused", tick, time.After); err != nil || got != want {
 			t.Errorf("%s: got %v, %v, want %v", option, got, err, want)
 		}
@@ -1075,7 +1075,7 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	find := func(pattern string) string {
-		match := regexp.MustCompile("(?m)^  " + pattern + "$").FindSubmatch(config)
+		match := regexp.MustCompile("(?m)^ +" + pattern + "$").FindSubmatch(config)
 		if match == nil {
 			t.Fatalf("config.yaml has no %s", pattern)
 		}
@@ -1090,7 +1090,7 @@ func TestAppSupportsAllValuesInConfig(t *testing.T) {
 			ports = append(ports, fmt.Sprintf("Y%d.%d", board, number))
 		}
 	}
-	if got := find(`  - port: list\((.*)\)\?`); got != strings.Join(ports, "|") {
+	if got := find(`- port: list\((.*)\)\?`); got != strings.Join(ports, "|") {
 		t.Errorf("got ports %s, want %v", got, ports)
 	}
 	if got := find(`poll_interval: "(.*)"`); got != "30" {

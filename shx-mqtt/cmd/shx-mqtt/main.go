@@ -154,13 +154,17 @@ func connect(ctx context.Context, log *slog.Logger, opts options, supervisorURL 
 
 // options are the app options in config.yaml, which also defines the defaults.
 type options struct {
-	Device             string  `json:"device"`
-	BaudRate           string  `json:"baud_rate"`
-	Parity             string  `json:"parity"`
-	StopBits           string  `json:"stop_bits"`
-	PollInterval       string  `json:"poll_interval"` // in seconds
-	FilterTemperatures bool    `json:"filter_temperatures"`
-	Labels             []label `json:"labels"`
+	PollInterval       string         `json:"poll_interval"` // in seconds
+	FilterTemperatures bool           `json:"filter_temperatures"`
+	Labels             []label        `json:"labels"`
+	Device             string         `json:"device"`
+	Serial             serialSettings `json:"serial"`
+}
+
+type serialSettings struct {
+	BaudRate string `json:"baud_rate"`
+	Parity   string `json:"parity"`
+	StopBits string `json:"stop_bits"`
 }
 
 // labels returns the names of ports that the user has set.
@@ -191,10 +195,8 @@ func readOptions(optionsPath string) (options, error) {
 
 func openPort(log *slog.Logger, opts options) (*os.File, error) {
 	log.Info("opening the serial port",
-		"device", opts.Device, "baud_rate", opts.BaudRate, "parity", opts.Parity, "stop_bits", opts.StopBits)
-	return serial.Open(opts.Device, serial.Config{
-		BaudRate: opts.BaudRate, Parity: opts.Parity, StopBits: opts.StopBits,
-	})
+		"device", opts.Device, "baud_rate", opts.Serial.BaudRate, "parity", opts.Serial.Parity, "stop_bits", opts.Serial.StopBits)
+	return serial.Open(opts.Device, serial.Config(opts.Serial))
 }
 
 func readSystem(log *slog.Logger, conn shx.Port) (*shx.Client, homeassistant.System, error) {

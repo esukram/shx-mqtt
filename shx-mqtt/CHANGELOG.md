@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- (breaking) `baud_rate`, `parity` and `stop_bits` are now in the group `serial`, which the configuration page shows as the collapsed section "Serial port settings". If you use the defaults (`57600`, `none`, `1`), you do not need to change anything. Otherwise, set your values again in this section after the update and restart the app, because the old values are ignored and the SHX does not answer with wrong ones.
+- The configuration page now shows `poll_interval`, `filter_temperatures` and `labels` first, and `device` and the serial port settings last.
+
 ## 0.8.0
 
 Released on 2027-01-02. The new `filter_temperatures` option reduces flickering temperatures in Home Assistant.

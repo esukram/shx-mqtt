@@ -88,31 +88,6 @@ always off, Home Assistant probably does not show this (not tested).
 
 ## Options
 
-### `device`
-
-The serial port that the SHX is connected to.
-
-### `baud_rate`
-
-Serial baud rate: `9600`, `19200`, `38400`, `57600` (default), or `115200`.
-
-### `parity`
-
-Serial parity: `none` (default), `even`, or `odd`.
-
-### `stop_bits`
-
-Number of serial stop bits: `1` (default) or `2`.
-
-The defaults (`57600`, `none`, `1`) match the SHX as documented by the vendor
-(57600 8N1). Change them only if your controller is set up differently; with
-wrong values the controller does not answer. The app then tries again and again,
-and its log asks you to check these options. If the serial adapter does not
-support a value, the app also tries again, and the log says that the driver did
-not apply it.
-Existing installations need no change because Home Assistant fills in the
-defaults.
-
 ### `poll_interval`
 
 Time in seconds between two reads of the port values: `15` or `30` (default).
@@ -201,3 +176,26 @@ labels:
   - port: X0.14
     shx_name: Name B
 ```
+
+### `device`
+
+The serial port that the SHX is connected to.
+
+### `serial`
+
+The collapsed section **Serial port settings**:
+
+- `baud_rate`: serial baud rate: `9600`, `19200`, `38400`, `57600` (default), or
+  `115200`.
+- `parity`: serial parity: `none` (default), `even`, or `odd`.
+- `stop_bits`: number of serial stop bits: `1` (default) or `2`.
+
+The defaults match the SHX as documented by the vendor (57600 8N1). Change them
+only if your controller is set up differently; with wrong values the controller
+does not answer. The app then tries again and again, and its log asks you to
+check these options. If the serial adapter does not support a value, the app also
+tries again, and the log says that the driver did not apply it.
+
+Up to version 0.8.0, these three options were not in a group. The app ignores
+the old values, so set them again in this section and restart the app if yours
+are not the defaults.
