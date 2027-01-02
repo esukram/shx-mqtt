@@ -90,17 +90,15 @@ Implemented in
 
 Implemented in
 [`shx-mqtt/internal/shx/write.go`](../shx-mqtt/internal/shx/write.go)
-(`Client.SetInput` and `Client.SetOutput`):
+(`Client.SetOutput`):
 
 - Checks the firmware version.
-- Reads the record twice and compares the settings, which are the offsets `0..11`
-  of an input and `0..12` of an output (the checksum is one byte, and a write
-  replaces the whole record).
+- Reads the record twice and compares the settings, which are the offsets `0..12`
+  (the checksum is one byte, and a write replaces the whole record).
 - Writes nothing if the record already has the requested mode and manual value.
 - Sends the write telegram once, waits for the answer `0x01`, then reads the
   record again and compares the settings.
-- Sends the current values, and the last activity of an output, back as they were
-  read. So they can be out of date for a moment.
+- Sends the current value and the last activity back as they were read. So they can be out of date for a moment.
 - `ErrNotSet` means that the mode could not be set or confirmed, but the
   connection can still be used (not eligible, different reads, refused, or other
   settings after the write). In the last case, the mode can have changed.

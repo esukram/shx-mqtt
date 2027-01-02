@@ -20,7 +20,7 @@ configuration:
         description: Replaces the name from the SHX in Home Assistant. Leave empty to keep the SHX name.
   controls:
     name: Controls
-    description: Switch inputs and outputs that you can control from Home Assistant (Auto, On, Off). Leave empty to only read.
+    description: Outputs, such as pumps, that you can control from Home Assistant (Auto, On, Off). Leave empty to only read.
   device:
     name: Serial port
     description: The serial port that the SHX controller is connected to.

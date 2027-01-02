@@ -11,7 +11,7 @@
 ## Behavior
 
 - By default, the app only reads from the controller and never changes any
-  settings. Only ports listed in [`controls`](#controls) can be switched from
+  settings. Only outputs listed in [`controls`](#controls) can be switched from
   Home Assistant.
 - On startup, it opens the serial port, checks that the firmware is 1.30, reads
   the main screen and the inputs and outputs of the base board (and of the
@@ -61,8 +61,8 @@ appears by itself in Home Assistant through MQTT discovery with:
 - Diagnostic sensor **System name** (main screen line 2, exactly as on the
   screen).
 - One entity for every input (`X`) and output (`Y`) of the existing boards that
-  has a name in the SHX, a `name` in `labels`, or is listed in `controls` (two
-  for a room dial):
+  has a name in the SHX or a `name` in `labels` (two for a room dial), and for
+  every output that is listed in `controls`:
   - **Temperature input:** sensor in °C; shows **unknown** if no sensor is
     connected.
   - **Switch or contact input:** binary sensor (on/off).
@@ -73,9 +73,9 @@ appears by itself in Home Assistant through MQTT discovery with:
   - **Variable output** (minimum below maximum, for example a speed-controlled
     pump): sensor in `%` (`0` = off).
   - **Other outputs:** binary sensor (on/off).
-  - **Control** (one more entity for each port in `controls`): select entity
+  - **Control** (one more entity for each output in `controls`): select entity
     (**Auto**, **On**, **Off**), named like the port plus ` control` (for
-    example `Example (X0.7) control`). It shows the mode read from the SHX, not
+    example `Example (Y0.7) control`). It shows the mode read from the SHX, not
     the requested one, and **unknown** if the SHX has another manual value.
   - Inputs of an unknown type are skipped with a warning in the app log.
 
@@ -191,25 +191,20 @@ labels:
 
 ### `controls`
 
-Optional list of ports (default: empty) that you can control from Home
-Assistant: inputs that are a switch, and outputs. Nothing changes for existing
-installations. A listed port is shown even without a name in the SHX or in
-`labels`. A listed port that does not exist or is neither a switch input nor an
-output gets a warning in the app log. Changes need an app restart.
+Optional list of outputs (`Y`, default: empty), such as pumps, that you can
+control from Home Assistant. Inputs (`X`) can only be read. Nothing changes for
+existing installations. A listed output is shown even without a name in the SHX
+or in `labels`. An output that does not exist, for example on a missing second
+board, gets a warning in the app log. Changes need an app restart.
 
-Each listed port gets a select entity with **Auto**, **On**, and **Off**:
+Each listed output gets a select entity with **Auto**, **On**, and **Off**:
 
 - **Auto:** the SHX decides.
-- **On / Off for a switch input:** the SHX ignores the real switch and applies
-  its own rules (times, temperatures) as if the switch had this position. The
-  input's binary sensor shows this value, not the real switch.
-- **On / Off for an output:** the SHX ignores its own rules for this output,
-  including those that protect the heating (for example against frost or
-  overheating). **On** sets the output to its maximum. There is no time limit.
+- **On / Off:** the SHX ignores its own rules for this output, including those
+  that protect the heating (for example against frost or overheating). **On** sets the output to its maximum. There is no time limit.
 
-> **Warning:** The SHX does not tell what an output drives. Do not list a port
-> unless you know what is connected to it, and never list inputs that are
-> safety, flow, or fault contacts.
+> **Warning:** The SHX does not tell what an output drives. Do not list one
+> unless you know what is connected to it.
 
 - The manual switches inside the controller still have priority (see
   [Entities](#entities)).
@@ -221,10 +216,10 @@ Each listed port gets a select entity with **Auto**, **On**, and **Off**:
   the app sets nothing until Home Assistant provides the broker. Known gap: a
   restart of the SHX that falls completely between two polls is not noticed, so
   the choice comes back only at the next connect.
-- Before removing a port from `controls` or uninstalling the app, select
+- Before removing an output from `controls` or uninstalling the app, select
   **Auto**; otherwise the SHX stays in manual mode until it restarts. After
   removal, the app forgets the choice and logs a warning at each connect for any
-  port in manual mode that is not listed.
+  output in manual mode that is not listed.
 - A command takes effect between two polls, so it can take some seconds. The
   state is published right after the write, and again after an extra poll.
 - If the SHX refuses a choice, the app logs an error, keeps running, and does
@@ -232,7 +227,7 @@ Each listed port gets a select entity with **Auto**, **On**, and **Off**:
   answer a write, the connection ends and is opened again; after two writes
   without an answer, the app stops setting that choice until you select an
   option again or restart the app.
-- Commands are received only for listed ports. Anyone who can publish on the
+- Commands are received only for listed outputs. Anyone who can publish on the
   MQTT broker can send commands.
 
 ### `device`
