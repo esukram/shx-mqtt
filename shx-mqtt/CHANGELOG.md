@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 1.0.1
+
+Released on 2027-01-02. Home Assistant no longer shows the "Experimental" badge for the app. The app works exactly as 1.0.0.
+
 ### Changed
 
 - The app is now marked as stable, so Home Assistant no longer shows the "Experimental" badge. Existing installations need no change.
