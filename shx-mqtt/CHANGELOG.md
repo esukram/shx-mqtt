@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Updated the AppArmor profile so the app can write `/data/controls.json` to store your control choices. Home Assistant's security rating for the app is expected to stay the same.
+- The app now waits 10 seconds before it sends the first request to the SHX, at each start and after each lost connection. So the entities become available a little later. This prevents the SHX from combining an interrupted command with the next request.
 
 ## 0.8.0
 

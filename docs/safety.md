@@ -94,16 +94,15 @@ The app calls these methods only for ports listed in the `controls` option
   for at most about 90 s. The output followed in about 1 s; a changed input took
   about 5 to 6 s to switch the output. Other settings that were compared did not
   change. **Not tested:** a longer manual mode, and a restart of the controller
-  during manual mode (only the vendor says that a restart undoes RAM writes).
-- **Open risk (must be solved before this is released):** if a write breaks
-  off, the controller may still wait for the rest, and the next firmware requests
-  (up to three, one per second) can complete it to a valid but wrong write of the
-  same record (by calculation in about 1 of 265 cases for inputs, 1 of 390 for
-  outputs). It is not known how long the controller waits. This must be measured
-  with the owner's approval. The `quietTime` of the app (see
-  [recovery.md](recovery.md#first-telegram-after-a-failure)) must be longer.
-  `TestFirmwareRequestIsSafeAfterIncompleteRequest` (see
-  [recovery.md](recovery.md#first-telegram-after-a-failure)) covers only reads.
+  during manual mode, so also not that the app sets the mode again afterwards
+  (only the vendor says that a restart undoes RAM writes).
+- **Interrupted writes:** if a write breaks off, the controller waits for the
+  rest, and the next firmware requests (up to three, one per second) could
+  complete it to a valid but wrong write of the same record (by calculation in
+  about 1 of 265 cases for inputs, 1 of 390 for outputs). So the app is silent
+  for the `quietTime` before the first telegram of each connection, which is
+  longer than the controller waits. See
+  [recovery.md](recovery.md#first-telegram-after-a-failure) for the measurement.
 
 ## Record types and limits
 

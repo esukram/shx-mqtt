@@ -39,9 +39,9 @@ const (
 // quietTime is the time before the first telegram of each connection. The
 // controller can still wait for the rest of a write that broke off, also if the
 // app was started again since then. Together with the first telegram, it could be
-// another valid write. So this must be longer than the controller waits, which
-// must still be measured before a release, see docs/safety.md.
-const quietTime = 3 * time.Second
+// another valid write. So this is about three times as long as one real
+// controller waited, see docs/recovery.md.
+const quietTime = 10 * time.Second
 
 // version is set at build time through -ldflags.
 var version = "dev"

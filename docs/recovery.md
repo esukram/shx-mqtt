@@ -75,17 +75,34 @@ All other errors are temporary. Some of them are not obvious:
 A telegram that was sent incompletely is not repeated at once (see
 [telegrams.md](telegrams.md)), but the next connection also sends a telegram. It
 is always the firmware request, and the app is silent for the `quietTime` of
-`3 s` before it, also when the app starts. When the app closes the port, it waits
+`10 s` before it, also when the app starts. When the app closes the port, it waits
 until the last telegram has left the adapter (`connection.go`).
 
 If the controller still waits for the rest of the old request, it sees a
 combination of both. For a write, this can be another valid write, see
 [Allowed writes in safety.md](safety.md#allowed-writes). For a read, it is safe:
-after at least 4 bytes of the old request, so with its length, the combination is either the old allowed request
-or has a wrong checksum
+after at least 4 bytes of the old request, so with its length, the combination
+is either the old allowed request or has a wrong checksum
 (`TestFirmwareRequestIsSafeAfterIncompleteRequest`). After fewer bytes, it has a
 length that no request of the app has. We do not know how the controller handles
-such a telegram, or when it gives up waiting for the rest.
+such a telegram.
+
+**How long the controller waits:** measured on one real controller with firmware
+1.30, by sending telegrams in two parts with a pause:
+
+| Telegram | Parts (bytes) | Answered up to | No answer from |
+| --- | --- | --- | --- |
+| Firmware request | 5 + 5 | `3.38 s` | `3.38 s` |
+| Write of an input | 12 + 13 | `0.05 s` | `3.5 s` |
+| Write of an output | 12 + 19 | `0.05 s` | `3.5 s` |
+
+For the writes, no pause between these two was tried.
+
+So it waits about `3.4 s`. This varies a little: of two firmware requests with a
+pause of `3.376 s`, only one had an answer. After this time, the controller
+discards the first part, ignores the second one without a refusal, and answers
+the next complete telegram. Pauses of `10.5 s` also had no answer. The writes
+contained the record as it was, and no setting changed.
 
 ## What the SHX does after a restart
 

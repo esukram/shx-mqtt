@@ -1021,8 +1021,15 @@ func TestAppStopsDuringRead(t *testing.T) {
 	path, device := serialtest.NewPort(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	started := time.Now()
-	var stopped time.Time
+	var quiet, stopped time.Time // the start of the quiet time, and the first request
+	const short = 200 * time.Millisecond
+	after := func(d time.Duration) <-chan time.Time {
+		if d != quietTime {
+			t.Errorf("got a delay of %v, want only the quiet time", d)
+		}
+		quiet = time.Now()
+		return time.After(short)
+	}
 	more := make(chan int, 1)
 	go func() {
 		request := make([]byte, 10)
@@ -1032,11 +1039,11 @@ func TestAppStopsDuringRead(t *testing.T) {
 		n, _ := io.ReadFull(device, request) // ends when the app closes the port
 		more <- n
 	}()
-	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused", time.Tick, time.After); err != nil {
+	if err := run(ctx, slog.New(slog.DiscardHandler), serialOptions(t, path), "unused", time.Tick, after); err != nil {
 		t.Errorf("got %v, want no error", err)
 	}
-	if quiet := stopped.Sub(started); quiet < quietTime {
-		t.Errorf("the first telegram came after %v, want at least %v", quiet, quietTime)
+	if quiet.IsZero() || stopped.Sub(quiet) < short {
+		t.Error("the app did not wait for the quiet time before the first telegram")
 	}
 	if n := <-more; n > 0 {
 		t.Errorf("the app sent %d bytes after the stop", n)
